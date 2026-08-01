@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "publisher": "AccSwitch",
     "category": "Utility",
     "shortDescription": "Fast, local account switcher for Steam, Epic Games and Discord",
