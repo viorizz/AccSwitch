@@ -1,0 +1,110 @@
+//! Local state. Stores only non-secret account metadata (display names, number
+//! bindings, ordering) and app settings. Zero credentials ever touch this store.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    /// Relaunch a client after swapping its session files.
+    #[serde(default = "default_true")]
+    pub relaunch_after_switch: bool,
+    /// Reopen the client window minimised where possible.
+    #[serde(default)]
+    pub reopen_minimised: bool,
+    /// Warn if a game is running before switching.
+    #[serde(default = "default_true")]
+    pub warn_if_game_running: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            relaunch_after_switch: true,
+            reopen_minimised: false,
+            warn_if_game_running: true,
+        }
+    }
+}
+
+/// The per-user app data directory: `%AppData%\AccSwitch`.
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var("AppData").unwrap_or_else(|_| String::from("."));
+    PathBuf::from(base).join("AccSwitch")
+}
+
+fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
+/// Load settings, falling back to defaults on any error.
+pub fn load_settings() -> Settings {
+    match fs::read(settings_path()) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => Settings::default(),
+    }
+}
+
+/// Persist settings to disk.
+pub fn save_settings(s: &Settings) -> std::io::Result<()> {
+    fs::create_dir_all(data_dir())?;
+    let bytes = serde_json::to_vec_pretty(s).expect("settings serialize");
+    fs::write(settings_path(), bytes)
+}
+
+/// Ensure the data directory exists.
+pub fn ensure_data_dir() -> std::io::Result<()> {
+    fs::create_dir_all(data_dir())
+}
+
+/// Non-secret account metadata and one-time setup state.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Meta {
+    /// Display-name overrides keyed by `"<platform>:<id>"`.
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    /// Whether the first-run welcome has been completed.
+    #[serde(default)]
+    pub first_run_done: bool,
+}
+
+fn meta_path() -> PathBuf {
+    data_dir().join("meta.json")
+}
+
+/// Load metadata, falling back to empty defaults.
+pub fn load_meta() -> Meta {
+    match fs::read(meta_path()) {
+        Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+        Err(_) => Meta::default(),
+    }
+}
+
+/// Persist metadata to disk.
+pub fn save_meta(m: &Meta) -> std::io::Result<()> {
+    fs::create_dir_all(data_dir())?;
+    let bytes = serde_json::to_vec_pretty(m).expect("meta serialize");
+    fs::write(meta_path(), bytes)
+}
+
+/// Build the key used for label overrides.
+pub fn label_key(platform: &str, id: &str) -> String {
+    format!("{}:{}", platform, id)
+}
+
+/// Wipe every cached platform session snapshot (the account "blocks").
+/// Keeps settings and meta; only removes `platforms/`.
+pub fn wipe_platform_data() -> std::io::Result<()> {
+    let dir = data_dir().join("platforms");
+    if dir.is_dir() {
+        fs::remove_dir_all(&dir)?;
+    }
+    Ok(())
+}

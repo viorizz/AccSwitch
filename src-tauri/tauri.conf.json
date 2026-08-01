@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AccSwitch",
+  "version": "0.0.1",
+  "identifier": "com.accswitch.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "AccSwitch",
+        "width": 700,
+        "height": 560,
+        "minWidth": 700,
+        "minHeight": 560,
+        "resizable": false,
+        "center": true,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "AccSwitch",
+    "category": "Utility",
+    "shortDescription": "Fast, local account switcher for Steam, Epic Games and Discord",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZGMzQ1QTlCQTAzODM5RjkKUldUNU9UaWdtMW8wYjhlNm5RWkRCVldMV1pEV0Y5cTFUSjhSTDIwV3hIaytJd202ZmYvLytjd3AK",
+      "endpoints": [
+        "https://github.com/viorizz/AccSwitch/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

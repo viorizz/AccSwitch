@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas"><style>
+html{background:#08080a}.dv-turn{background:#08080a}body{margin:0;background:#08080a;min-height:100%;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;--acc:#3ddc84;--kbd:inline-flex;--glow:1}
+a{color:#8ab4f8}a:hover{color:#adc9fb}
+.dv-turn{padding:40px 44px 32px;border-bottom:1px solid rgba(255,255,255,.07)}
+.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 20px}
+.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#e9e9ec;color:#111;border-radius:4px;text-decoration:none}
+.dv-tname{font:600 13px/1.2 "Segoe UI",system-ui,sans-serif;color:#e9e9ec}
+.dv-opts{display:flex;flex-wrap:wrap;gap:34px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:10px;scroll-margin-top:16px}
+.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(255,255,255,.1);color:#e9e9ec;border-radius:5px;text-decoration:none}
+.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 11.5px/1.3 "Segoe UI",system-ui,sans-serif;color:rgba(255,255,255,.5)}
+.dv-opt:target .dv-oid{background:var(--acc);color:#08080a}
+.dv-next{margin:24px 0 0;font:12px/1.6 "Segoe UI",system-ui,sans-serif;color:rgba(255,255,255,.45)}
+</style></helmet>
+
+<section class="dv-turn" id="t0" style="border-bottom:1px solid rgba(255,255,255,.07)">
+<div class="dv-thd"><span class="dv-tid" style="background:var(--acc);color:#08080a">brief</span><span class="dv-tname">AccSwitch — assumptions I designed against</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,220px));gap:22px;font:12.5px/1.6 'Segoe UI',system-ui,sans-serif;color:rgba(255,255,255,.62)">
+<div><div style="color:#e9e9ec;font-weight:600;margin-bottom:5px">Shape</div>Fixed 660×~430 utility window, never fullscreen. Lives minimized or in the tray; global hotkey brings it forward. Same chrome on every screen, BlurAutoClicker-style: icon tabs left, centred title, pin / min / close right.</div>
+<div><div style="color:#e9e9ec;font-weight:600;margin-bottom:5px">Model</div>Per-service switching, not profiles. Steam, Epic and Discord each own their row. Accounts are globally numbered 1–9 so a single keypress switches anything on screen.</div>
+<div><div style="color:#e9e9ec;font-weight:600;margin-bottom:5px">Trust</div>No credentials stored — AccSwitch snapshots and restores each client's local session state. That claim is stated plainly wherever a user would get nervous, not buried in settings.</div>
+<div><div style="color:#e9e9ec;font-weight:600;margin-bottom:5px">Placeholders</div>Service marks are lettermark tiles and avatars are initial tiles — swap in real logos/avatars later. Tone is dry and utilitarian; the app never jokes at you mid-switch.</div>
+</div>
+</section>
+
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">Seven states of the switcher window</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="1a"><div class="dv-olabel"><a class="dv-oid" href="#1a">1a</a>Home — everything switchable in one keypress</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--acc)">⇄</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">☰</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⚙</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">○</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI',system-ui;letter-spacing:.2px;pointer-events:none">AccSwitch</div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:2px;color:#6f6f78;font-size:13px;position:relative">
+      <div style="width:28px;height:26px;display:grid;place-items:center">⌖</div>
+      <div style="width:28px;height:26px;display:grid;place-items:center">–</div>
+      <div style="width:28px;height:26px;display:grid;place-items:center">✕</div>
+    </div>
+  </div>
+  <div style="padding:12px;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;align-items:center;gap:10px;background:#1b1b1e;border:1px solid rgba(255,255,255,.07);border-radius:9px;padding:8px 10px">
+      <span style="color:#5f5f68;font-size:12px">⌕</span>
+      <span style="font-size:12.5px;color:#5f5f68">Type to filter accounts…</span>
+      <span style="margin-left:auto;display:flex;gap:5px;align-items:center">
+        <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Ctrl</span>
+        <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Space</span>
+      </span>
+    </div>
+
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 11px 11px">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
+        <div style="width:20px;height:20px;border-radius:6px;background:rgba(88,167,222,.16);color:#58a7de;display:grid;place-items:center;font:700 11px 'Segoe UI'">S</div>
+        <div style="font:600 12px 'Segoe UI'">Steam</div>
+        <div style="font:11.5px 'Segoe UI';color:#6f6f78">signed in as <span style="color:#a9a9b2">nightjar_92</span></div>
+        <div style="margin-left:auto;font:11px 'Segoe UI';color:#6f6f78">running</div>
+        <div style="width:6px;height:6px;border-radius:50%;background:#58a7de;box-shadow:0 0 10px rgba(88,167,222,calc(.9*var(--glow)))"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:linear-gradient(180deg,rgba(88,167,222,.14),rgba(88,167,222,.05));border:1px solid rgba(88,167,222,.45);box-shadow:0 0 18px -6px rgba(88,167,222,calc(1*var(--glow)))">
+          <div style="width:24px;height:24px;border-radius:7px;background:#2c4a63;color:#bfe0f7;display:grid;place-items:center;font:700 11px 'Segoe UI'">NJ</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">Nightjar</div><div style="font:10.5px 'Segoe UI';color:#58a7de">active now</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(88,167,222,.2);color:#9fd0ef;margin-left:2px">1</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:#232327;border:1px solid rgba(255,255,255,.06)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">SM</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">smurfcannon</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">3 days ago</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3;margin-left:2px">2</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:#232327;border:1px solid rgba(255,255,255,.06)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">TR</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">trade_mule</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">2 weeks ago</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3;margin-left:2px">3</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 11px 11px">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
+        <div style="width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.1);color:#dcdce2;display:grid;place-items:center;font:700 11px 'Segoe UI'">E</div>
+        <div style="font:600 12px 'Segoe UI'">Epic Games</div>
+        <div style="font:11.5px 'Segoe UI';color:#6f6f78">signed in as <span style="color:#a9a9b2">j.mercer</span></div>
+        <div style="margin-left:auto;font:11px 'Segoe UI';color:#6f6f78">closed</div>
+        <div style="width:6px;height:6px;border-radius:50%;background:#4a4a52"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.32)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#4a4a52;color:#ececf2;display:grid;place-items:center;font:700 11px 'Segoe UI'">JM</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">j.mercer</div><div style="font:10.5px 'Segoe UI';color:#b9b9c2">current</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.14);color:#dcdce2;margin-left:2px">4</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:#232327;border:1px solid rgba(255,255,255,.06)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">FR</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">freegames_alt</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">yesterday</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3;margin-left:2px">5</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 11px 11px">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
+        <div style="width:20px;height:20px;border-radius:6px;background:rgba(88,101,242,.2);color:#98a1fb;display:grid;place-items:center;font:700 11px 'Segoe UI'">D</div>
+        <div style="font:600 12px 'Segoe UI'">Discord</div>
+        <div style="font:11.5px 'Segoe UI';color:#6f6f78">signed in as <span style="color:#a9a9b2">nightjar</span></div>
+        <div style="margin-left:auto;font:11px 'Segoe UI';color:#6f6f78">running</div>
+        <div style="width:6px;height:6px;border-radius:50%;background:#5865f2;box-shadow:0 0 10px rgba(88,101,242,calc(.9*var(--glow)))"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:linear-gradient(180deg,rgba(88,101,242,.18),rgba(88,101,242,.06));border:1px solid rgba(88,101,242,.5);box-shadow:0 0 18px -6px rgba(88,101,242,calc(1*var(--glow)))">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3b41a3;color:#d3d7fd;display:grid;place-items:center;font:700 11px 'Segoe UI'">NJ</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">nightjar</div><div style="font:10.5px 'Segoe UI';color:#98a1fb">active now</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(88,101,242,.28);color:#c3c8fd;margin-left:2px">6</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:#232327;border:1px solid rgba(255,255,255,.06)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">MD</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">mod.account</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">4 hours ago</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3;margin-left:2px">7</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:9px;background:#232327;border:1px solid rgba(255,255,255,.06)">
+          <div style="width:24px;height:24px;border-radius:7px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">WK</div>
+          <div style="line-height:1.25"><div style="font:600 11.5px 'Segoe UI'">work_nj</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">last week</div></div>
+          <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3;margin-left:2px">8</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:14px;padding:2px 2px 0;font:11px 'Segoe UI';color:#5f5f68">
+      <span><span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.06);color:#8d8d96;margin-right:5px">1–8</span>switch</span>
+      <span><span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.06);color:#8d8d96;margin-right:5px">↹</span>next service</span>
+      <span><span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.06);color:#8d8d96;margin-right:5px">Esc</span>hide</span>
+      <span style="margin-left:auto">no passwords stored · session state only</span>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1b"><div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a>Switching — the 4-second window</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--acc)">⇄</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">☰</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⚙</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Switching Steam…</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:20px 16px 16px;display:flex;flex-direction:column;gap:16px">
+    <div style="display:flex;align-items:center;justify-content:center;gap:18px">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;opacity:.45">
+        <div style="width:44px;height:44px;border-radius:12px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 15px 'Segoe UI'">NJ</div>
+        <div style="font:11.5px 'Segoe UI';color:#8d8d96">Nightjar</div>
+      </div>
+      <div style="font-size:18px;color:#58a7de">→</div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+        <div style="width:52px;height:52px;border-radius:14px;background:#2c4a63;color:#bfe0f7;display:grid;place-items:center;font:700 17px 'Segoe UI';box-shadow:0 0 34px -6px rgba(88,167,222,calc(1*var(--glow)))">SM</div>
+        <div style="font:600 12px 'Segoe UI'">smurfcannon</div>
+      </div>
+    </div>
+    <div style="height:3px;border-radius:2px;background:#232327;overflow:hidden"><div style="width:62%;height:100%;background:#58a7de;box-shadow:0 0 12px rgba(88,167,222,calc(1*var(--glow)))"></div></div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:11px 13px;display:flex;flex-direction:column;gap:8px;font:12px 'Segoe UI'">
+      <div style="display:flex;align-items:center;gap:9px;color:#8d8d96"><span style="color:var(--acc)">✓</span>Snapshotted current session for Nightjar</div>
+      <div style="display:flex;align-items:center;gap:9px;color:#8d8d96"><span style="color:var(--acc)">✓</span>Closed Steam client (pid 8124)</div>
+      <div style="display:flex;align-items:center;gap:9px;color:#e9e9ec"><span style="color:#58a7de">●</span>Restoring loginusers.vdf + session tokens…</div>
+      <div style="display:flex;align-items:center;gap:9px;color:#55555e"><span>○</span>Relaunch Steam</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="font:11.5px 'Segoe UI';color:#5f5f68">Steam will reopen minimised to tray.</div>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:8px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11.5px 'Segoe UI';color:#c9c9d2">Cancel<span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3">Esc</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1c"><div class="dv-olabel"><a class="dv-oid" href="#1c">1c</a>Steam Guard — the only time it interrupts you</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:rgba(240,180,80,.16);color:#f0b450">!</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Steam Guard required</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:18px 16px 16px;display:flex;gap:18px">
+    <div style="flex:1;display:flex;flex-direction:column;gap:13px">
+      <div>
+        <div style="font:600 14px 'Segoe UI';margin-bottom:4px">smurfcannon's session expired</div>
+        <div style="font:12.5px/1.5 'Segoe UI';color:#8d8d96;max-width:330px">Steam invalidated the saved session. Enter the code from your Steam Mobile authenticator to re-arm it — AccSwitch stores the refreshed session, never the code or your password.</div>
+      </div>
+      <div style="display:flex;gap:7px">
+        <div style="width:38px;height:44px;border-radius:9px;background:#1b1b1e;border:1px solid rgba(240,180,80,.5);display:grid;place-items:center;font:700 18px ui-monospace,monospace;color:#f0b450">K</div>
+        <div style="width:38px;height:44px;border-radius:9px;background:#1b1b1e;border:1px solid rgba(240,180,80,.5);display:grid;place-items:center;font:700 18px ui-monospace,monospace;color:#f0b450">7</div>
+        <div style="width:38px;height:44px;border-radius:9px;background:#1b1b1e;border:1px solid rgba(240,180,80,.5);display:grid;place-items:center;font:700 18px ui-monospace,monospace;color:#f0b450">Q</div>
+        <div style="width:38px;height:44px;border-radius:9px;background:#1b1b1e;border:1px solid rgba(240,180,80,.85);display:grid;place-items:center;font:700 18px ui-monospace,monospace;color:#f0b450;box-shadow:0 0 20px -6px rgba(240,180,80,calc(1*var(--glow)))">|</div>
+        <div style="width:38px;height:44px;border-radius:9px;background:#1b1b1e;border:1px solid rgba(255,255,255,.08)"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:9px">
+        <div style="display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:8px;background:#f0b450;color:#1a1206;font:600 12px 'Segoe UI'">Confirm &amp; continue<span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(0,0,0,.16)">↵</span></div>
+        <div style="padding:7px 12px;border-radius:8px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 12px 'Segoe UI';color:#c9c9d2">Skip Steam</div>
+      </div>
+    </div>
+    <div style="width:210px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px">
+      <div style="font:600 11px 'Segoe UI';letter-spacing:.4px;text-transform:uppercase;color:#6f6f78">Queued after this</div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="width:22px;height:22px;border-radius:6px;background:#3b41a3;color:#d3d7fd;display:grid;place-items:center;font:700 10px 'Segoe UI'">MD</div><div style="font:11.5px 'Segoe UI';color:#c9c9d2">Discord → mod.account</div></div>
+      <div style="height:1px;background:rgba(255,255,255,.06)"></div>
+      <div style="font:11.5px/1.5 'Segoe UI';color:#6f6f78">Epic and Discord switched cleanly. Only Steam needs you.</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1d"><div class="dv-olabel"><a class="dv-oid" href="#1d">1d</a>Add account — capture, don't collect</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⇄</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--acc)">☰</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⚙</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Add an account</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;gap:8px">
+      <div style="flex:1;display:flex;align-items:center;gap:9px;padding:10px;border-radius:10px;background:linear-gradient(180deg,rgba(88,167,222,.13),rgba(88,167,222,.04));border:1px solid rgba(88,167,222,.45)">
+        <div style="width:24px;height:24px;border-radius:7px;background:rgba(88,167,222,.2);color:#58a7de;display:grid;place-items:center;font:700 11px 'Segoe UI'">S</div><div style="font:600 12px 'Segoe UI'">Steam</div>
+      </div>
+      <div style="flex:1;display:flex;align-items:center;gap:9px;padding:10px;border-radius:10px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06)">
+        <div style="width:24px;height:24px;border-radius:7px;background:rgba(255,255,255,.1);color:#dcdce2;display:grid;place-items:center;font:700 11px 'Segoe UI'">E</div><div style="font:600 12px 'Segoe UI';color:#a9a9b2">Epic Games</div>
+      </div>
+      <div style="flex:1;display:flex;align-items:center;gap:9px;padding:10px;border-radius:10px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06)">
+        <div style="width:24px;height:24px;border-radius:7px;background:rgba(88,101,242,.2);color:#98a1fb;display:grid;place-items:center;font:700 11px 'Segoe UI'">D</div><div style="font:600 12px 'Segoe UI';color:#a9a9b2">Discord</div>
+      </div>
+    </div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:13px;display:flex;flex-direction:column;gap:11px">
+      <div style="display:flex;gap:11px;align-items:flex-start">
+        <div style="width:20px;height:20px;border-radius:50%;background:color-mix(in oklab,var(--acc) 18%,transparent);color:var(--acc);display:grid;place-items:center;font:700 10.5px 'Segoe UI';flex:none">1</div>
+        <div><div style="font:600 12px 'Segoe UI'">Sign in to Steam yourself</div><div style="font:11.5px/1.5 'Segoe UI';color:#8d8d96">We open the real Steam client. You type your password there — AccSwitch never sees the login form.</div></div>
+        <div style="margin-left:auto;padding:6px 12px;border-radius:8px;background:var(--acc);color:#08150d;font:600 11.5px 'Segoe UI';flex:none">Open Steam</div>
+      </div>
+      <div style="height:1px;background:rgba(255,255,255,.06)"></div>
+      <div style="display:flex;gap:11px;align-items:flex-start;opacity:.55">
+        <div style="width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.08);color:#9a9aa3;display:grid;place-items:center;font:700 10.5px 'Segoe UI';flex:none">2</div>
+        <div><div style="font:600 12px 'Segoe UI'">We snapshot the session</div><div style="font:11.5px/1.5 'Segoe UI';color:#8d8d96">Local session files only, encrypted at rest with your Windows account key.</div></div>
+      </div>
+      <div style="height:1px;background:rgba(255,255,255,.06)"></div>
+      <div style="display:flex;gap:11px;align-items:center;opacity:.55">
+        <div style="width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.08);color:#9a9aa3;display:grid;place-items:center;font:700 10.5px 'Segoe UI';flex:none">3</div>
+        <div style="font:600 12px 'Segoe UI'">Name it and assign a number</div>
+        <div style="margin-left:auto;display:flex;gap:5px"><span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.07);color:#8d8d96">9</span></div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;font:11.5px 'Segoe UI';color:#5f5f68"><span style="color:var(--acc)">🛈</span>Detected 1 signed-out Steam profile on this PC — <span style="color:#a9a9b2">trade_mule</span> can be imported without signing in.</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1e"><div class="dv-olabel"><a class="dv-oid" href="#1e">1e</a>Manage — reorder, rename, rebind</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⇄</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--acc)">☰</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⚙</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Accounts</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:12px;display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px">
+      <div style="display:flex;gap:4px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:3px">
+        <div style="padding:4px 11px;border-radius:6px;background:#2e2e34;font:600 11px 'Segoe UI'">All</div>
+        <div style="padding:4px 11px;border-radius:6px;font:600 11px 'Segoe UI';color:#8d8d96">Steam</div>
+        <div style="padding:4px 11px;border-radius:6px;font:600 11px 'Segoe UI';color:#8d8d96">Epic</div>
+        <div style="padding:4px 11px;border-radius:6px;font:600 11px 'Segoe UI';color:#8d8d96">Discord</div>
+      </div>
+      <div style="margin-left:auto;font:11px 'Segoe UI';color:#5f5f68">drag to reorder — order sets the number key</div>
+    </div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="color:#4d4d55;font-size:12px">⠿</span>
+        <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3">1</span>
+        <div style="width:26px;height:26px;border-radius:8px;background:#2c4a63;color:#bfe0f7;display:grid;place-items:center;font:700 11px 'Segoe UI'">NJ</div>
+        <div style="line-height:1.3"><div style="font:600 12px 'Segoe UI'">Nightjar</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">nightjar_92 · Steam</div></div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:7px">
+          <span style="font:10.5px 'Segoe UI';color:#58a7de">in use</span>
+          <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Alt+1</span>
+          <span style="color:#5f5f68;font-size:13px">⋯</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.05);background:#212126;box-shadow:0 0 0 1px color-mix(in oklab,var(--acc) 30%,transparent) inset">
+        <span style="color:#8d8d96;font-size:12px">⠿</span>
+        <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:color-mix(in oklab,var(--acc) 22%,transparent);color:var(--acc)">2</span>
+        <div style="width:26px;height:26px;border-radius:8px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">SM</div>
+        <div style="display:flex;align-items:center;gap:7px">
+          <div style="padding:3px 8px;border-radius:6px;background:#141416;border:1px solid color-mix(in oklab,var(--acc) 45%,transparent);font:600 12px 'Segoe UI'">smurfcannon<span style="color:var(--acc)">|</span></div>
+          <div style="font:10.5px 'Segoe UI';color:#6f6f78">renaming…</div>
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:7px">
+          <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Alt+2</span>
+          <span style="color:#5f5f68;font-size:13px">⋯</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="color:#4d4d55;font-size:12px">⠿</span>
+        <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3">4</span>
+        <div style="width:26px;height:26px;border-radius:8px;background:#4a4a52;color:#ececf2;display:grid;place-items:center;font:700 11px 'Segoe UI'">JM</div>
+        <div style="line-height:1.3"><div style="font:600 12px 'Segoe UI'">j.mercer</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">Epic Games · session valid</div></div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:7px">
+          <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Alt+4</span>
+          <span style="color:#5f5f68;font-size:13px">⋯</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 11px">
+        <span style="color:#4d4d55;font-size:12px">⠿</span>
+        <span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#9a9aa3">7</span>
+        <div style="width:26px;height:26px;border-radius:8px;background:#3a3a42;color:#c9c9d2;display:grid;place-items:center;font:700 11px 'Segoe UI'">MD</div>
+        <div style="line-height:1.3"><div style="font:600 12px 'Segoe UI'">mod.account</div><div style="font:10.5px 'Segoe UI';color:#c98a3c">Discord · session expires in 2 days</div></div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:7px">
+          <span style="font:600 10px ui-monospace,monospace;padding:3px 6px;border-radius:5px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);color:#8d8d96">Alt+7</span>
+          <span style="color:#5f5f68;font-size:13px">⋯</span>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <div style="display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:8px;background:#1b1b1e;border:1px dashed rgba(255,255,255,.14);font:600 11.5px 'Segoe UI';color:#a9a9b2">＋ Add account</div>
+      <div style="margin-left:auto;font:11px 'Segoe UI';color:#5f5f68">8 accounts · 3 services</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1f"><div class="dv-olabel"><a class="dv-oid" href="#1f">1f</a>Settings — segmented, one screen, no scrolling</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;gap:5px;padding:0 8px 0 10px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">⇄</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;color:#6f6f78">☰</div>
+    <div style="width:28px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:13px;background:color-mix(in oklab,var(--acc) 16%,transparent);color:var(--acc)">⚙</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Settings</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start">
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div style="font:600 12px 'Segoe UI';display:flex;align-items:center;gap:7px"><span style="color:#5f5f68">🛈</span>Hotkeys</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="font:11.5px 'Segoe UI';color:#8d8d96;width:74px">Open panel</div>
+        <div style="flex:1;padding:6px 10px;border-radius:7px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11.5px ui-monospace,monospace">Ctrl + Space</div>
+        <div style="width:30px;height:28px;border-radius:7px;background:#232327;border:1px solid rgba(255,255,255,.07);display:grid;place-items:center;color:#8d8d96;font-size:12px">⌨</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="font:11.5px 'Segoe UI';color:#8d8d96;width:74px">Quick switch</div>
+        <div style="flex:1;padding:6px 10px;border-radius:7px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11.5px ui-monospace,monospace">Alt + <span style="color:var(--acc)">1–9</span></div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden">
+          <div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div>
+          <div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="font:11.5px 'Segoe UI';color:#8d8d96;width:74px">Last used</div>
+        <div style="flex:1;padding:6px 10px;border-radius:7px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11.5px ui-monospace,monospace;color:#8d8d96">Alt + `</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden">
+          <div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#c05a5a">OFF</div>
+          <div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#55555e">ON</div>
+        </div>
+      </div>
+    </div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div style="font:600 12px 'Segoe UI';display:flex;align-items:center;gap:7px"><span style="color:#5f5f68">🛈</span>On switch</div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Relaunch the client after swapping</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Reopen minimised to tray</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Warn if a game is running</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Switch timeout</div>
+        <div style="display:flex;align-items:center;gap:0;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;padding:5px 9px"><span style="font:700 12px ui-monospace,monospace">15</span><span style="font:10.5px 'Segoe UI';color:#8d8d96;margin-left:5px">s</span></div>
+      </div>
+    </div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div style="font:600 12px 'Segoe UI';display:flex;align-items:center;gap:7px"><span style="color:#5f5f68">🛈</span>Windows</div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Launch on boot</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Close button hides to tray</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#7a4a4a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';background:color-mix(in oklab,var(--acc) 20%,transparent);color:var(--acc)">ON</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px"><div style="font:11.5px 'Segoe UI';color:#a9a9b2;flex:1">Always on top</div>
+        <div style="display:flex;background:#232327;border:1px solid rgba(255,255,255,.07);border-radius:7px;overflow:hidden"><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#c05a5a">OFF</div><div style="padding:6px 10px;font:700 10.5px 'Segoe UI';color:#55555e">ON</div></div>
+      </div>
+    </div>
+    <div style="background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:9px">
+      <div style="font:600 12px 'Segoe UI';display:flex;align-items:center;gap:7px"><span style="color:#5f5f68">🛈</span>Stored data</div>
+      <div style="font:11.5px/1.55 'Segoe UI';color:#8d8d96">AccSwitch keeps session state files only — no passwords, no tokens leave this PC. Encrypted with your Windows account key.</div>
+      <div style="display:flex;gap:7px"><div style="padding:6px 11px;border-radius:7px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11px 'Segoe UI';color:#c9c9d2">Open data folder</div><div style="padding:6px 11px;border-radius:7px;background:rgba(192,90,90,.12);border:1px solid rgba(192,90,90,.3);font:600 11px 'Segoe UI';color:#e08585">Wipe all sessions</div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="1g"><div class="dv-olabel"><a class="dv-oid" href="#1g">1g</a>First run — detect, then get out of the way</div>
+<div style="width:660px;background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:12px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.6);color:#e9e9ec">
+  <div style="position:relative;height:40px;display:flex;align-items:center;padding:0 8px 0 12px;background:#0f0f11;border-bottom:1px solid rgba(255,255,255,.06)">
+    <div style="font:600 12px 'Segoe UI';color:#6f6f78">Setup · 1 of 2</div>
+    <div style="position:absolute;left:0;right:0;text-align:center;font:600 13px 'Segoe UI';pointer-events:none">Welcome to AccSwitch</div>
+    <div style="margin-left:auto;display:flex;gap:2px;color:#6f6f78;font-size:13px"><div style="width:28px;height:26px;display:grid;place-items:center">–</div><div style="width:28px;height:26px;display:grid;place-items:center">✕</div></div>
+  </div>
+  <div style="padding:18px 16px 16px;display:flex;flex-direction:column;gap:14px">
+    <div style="font:12.5px/1.5 'Segoe UI';color:#8d8d96;max-width:440px">We found these clients installed. Pick the ones you switch between — you can add the accounts themselves next.</div>
+    <div style="display:flex;gap:9px">
+      <div style="flex:1;padding:14px 12px;border-radius:11px;background:linear-gradient(180deg,rgba(88,167,222,.13),rgba(88,167,222,.04));border:1px solid rgba(88,167,222,.45);display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:9px;background:rgba(88,167,222,.2);color:#58a7de;display:grid;place-items:center;font:700 13px 'Segoe UI'">S</div><div style="margin-left:auto;color:#58a7de;font-size:13px">✓</div></div>
+        <div><div style="font:600 12.5px 'Segoe UI'">Steam</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">2 profiles found</div></div>
+      </div>
+      <div style="flex:1;padding:14px 12px;border-radius:11px;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.3);display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:9px;background:rgba(255,255,255,.12);color:#dcdce2;display:grid;place-items:center;font:700 13px 'Segoe UI'">E</div><div style="margin-left:auto;color:#dcdce2;font-size:13px">✓</div></div>
+        <div><div style="font:600 12.5px 'Segoe UI'">Epic Games</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">1 profile found</div></div>
+      </div>
+      <div style="flex:1;padding:14px 12px;border-radius:11px;background:linear-gradient(180deg,rgba(88,101,242,.16),rgba(88,101,242,.05));border:1px solid rgba(88,101,242,.5);display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:9px;background:rgba(88,101,242,.22);color:#98a1fb;display:grid;place-items:center;font:700 13px 'Segoe UI'">D</div><div style="margin-left:auto;color:#98a1fb;font-size:13px">✓</div></div>
+        <div><div style="font:600 12.5px 'Segoe UI'">Discord</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">signed in now</div></div>
+      </div>
+      <div style="flex:1;padding:14px 12px;border-radius:11px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;gap:8px;opacity:.5">
+        <div style="width:28px;height:28px;border-radius:9px;background:rgba(255,255,255,.06);color:#8d8d96;display:grid;place-items:center;font:700 13px 'Segoe UI'">?</div>
+        <div><div style="font:600 12.5px 'Segoe UI'">Battle.net</div><div style="font:10.5px 'Segoe UI';color:#6f6f78">not installed</div></div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;background:#1b1b1e;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:11px 13px">
+      <div style="font:11.5px/1.5 'Segoe UI';color:#8d8d96;flex:1">Your global hotkey. Press any combination to change it.</div>
+      <div style="padding:7px 14px;border-radius:8px;background:#232327;border:1px solid color-mix(in oklab,var(--acc) 40%,transparent);font:600 12px ui-monospace,monospace">Ctrl + Space</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:9px">
+      <div style="font:11px 'Segoe UI';color:#5f5f68">No passwords are ever stored or transmitted.</div>
+      <div style="margin-left:auto;padding:7px 12px;border-radius:8px;background:#232327;border:1px solid rgba(255,255,255,.07);font:600 11.5px 'Segoe UI';color:#a9a9b2">Skip</div>
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 15px;border-radius:8px;background:var(--acc);color:#08150d;font:600 12px 'Segoe UI'">Continue<span style="display:var(--kbd);font:600 10px ui-monospace,monospace;padding:2px 5px;border-radius:4px;background:rgba(0,0,0,.16)">↵</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "make <a class="dv-oid" href="#1a">1a</a> even denser — one row per service, no chips" · "show the tray flyout version of <a class="dv-oid" href="#1a">1a</a>" · "warmer accent, less green"</p>
+</section>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;accent&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;#3ddc84&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;options&quot;:[&quot;#3ddc84&quot;,&quot;#58a7de&quot;,&quot;#f0b450&quot;,&quot;#c96ef0&quot;],&quot;section&quot;:&quot;Theme&quot;},&quot;showShortcuts&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Behavior&quot;},&quot;glow&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;default&quot;:1,&quot;min&quot;:0,&quot;max&quot;:1.6,&quot;step&quot;:0.1,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;Theme&quot;}}">
+class Component extends DCLogic {
+  apply() {
+    const r = document.documentElement.style;
+    r.setProperty('--acc', this.props.accent ?? '#3ddc84');
+    r.setProperty('--kbd', (this.props.showShortcuts ?? true) ? 'inline-flex' : 'none');
+    r.setProperty('--glow', String(this.props.glow ?? 1));
+  }
+  componentDidMount() { this.apply(); }
+  componentDidUpdate() { this.apply(); }
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
