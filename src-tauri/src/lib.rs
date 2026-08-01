@@ -1,6 +1,7 @@
 mod account_block;
 mod leveldb_reader;
 mod platforms;
+mod remote;
 mod state;
 mod switcher;
 mod telemetry;
@@ -21,6 +22,14 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 #[derive(Default)]
 struct AppState {
     global_shortcut: Mutex<Option<Shortcut>>,
+    /// Running loopback control server, if `remote_control.enabled`.
+    remote: Mutex<Option<RemoteRuntime>>,
+}
+
+/// A live control server plus the port it bound to (for status display).
+struct RemoteRuntime {
+    server: remote::ServerHandle,
+    port: u16,
 }
 
 fn err_str<E: std::fmt::Display>(e: E) -> String {
@@ -270,6 +279,105 @@ fn reset_keybinds(app: tauri::AppHandle) -> Result<Keybinds, String> {
     Ok(defaults)
 }
 
+// ---------- Remote control (Stream Deck / external tools) ----------
+
+#[derive(serde::Serialize)]
+struct RemoteStatus {
+    enabled: bool,
+    running: bool,
+    port: u16,
+}
+
+fn remote_status(app: &tauri::AppHandle) -> RemoteStatus {
+    let s = state::load_settings().remote_control;
+    let running_port = app
+        .state::<AppState>()
+        .remote
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|r| r.port));
+    RemoteStatus {
+        enabled: s.enabled,
+        running: running_port.is_some(),
+        port: running_port.unwrap_or(s.port),
+    }
+}
+
+/// Start or stop the loopback control server so its running state matches the
+/// persisted setting. Idempotent.
+fn apply_remote_control(app: &tauri::AppHandle) -> Result<(), String> {
+    let enabled = state::load_settings().remote_control.enabled;
+
+    // Decide under the lock, act outside it (start()/shutdown() are blocking).
+    let action = app
+        .state::<AppState>()
+        .remote
+        .lock()
+        .map(|mut g| {
+            let running = g.is_some();
+            match (enabled, running) {
+                (true, false) => StartStop::Start,
+                (false, true) => StartStop::Stop(g.take()),
+                _ => StartStop::None,
+            }
+        })
+        .unwrap_or(StartStop::None);
+
+    match action {
+        StartStop::None => Ok(()),
+        StartStop::Start => {
+            let port = state::load_settings().remote_control.port;
+            match remote::start(app.clone(), port) {
+                Ok((server, info)) => {
+                    if let Err(e) = state::write_remote_info(&info) {
+                        // Server is up but we can't advertise it — undo.
+                        server.shutdown();
+                        return Err(err_str(e));
+                    }
+                    if let Ok(mut g) = app.state::<AppState>().remote.lock() {
+                        *g = Some(RemoteRuntime { server, port: info.port });
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    state::clear_remote_info();
+                    Err(e)
+                }
+            }
+        }
+        StartStop::Stop(handle) => {
+            if let Some(rt) = handle {
+                rt.server.shutdown();
+            }
+            state::clear_remote_info();
+            Ok(())
+        }
+    }
+}
+
+enum StartStop {
+    None,
+    Start,
+    Stop(Option<RemoteRuntime>),
+}
+
+#[tauri::command]
+fn get_remote_status(app: tauri::AppHandle) -> RemoteStatus {
+    remote_status(&app)
+}
+
+#[tauri::command]
+fn set_remote_control(app: tauri::AppHandle, enabled: bool, port: u16) -> Result<RemoteStatus, String> {
+    {
+        let mut s = state::load_settings();
+        s.remote_control.enabled = enabled;
+        s.remote_control.port = port;
+        state::save_settings(&s).map_err(err_str)?;
+    }
+    apply_remote_control(&app)?;
+    Ok(remote_status(&app))
+}
+
 // ---------- Account metadata (labels) + first run ----------
 
 #[tauri::command]
@@ -449,7 +557,10 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        state::clear_remote_info();
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -468,6 +579,9 @@ pub fn run() {
             // (defaults to Ctrl+Space); rebinding happens via `set_keybind`.
             let show_hide = state::load_settings().keybinds.show_hide.clone();
             register_global(app.handle(), &show_hide)?;
+
+            // Optional loopback control API for the Stream Deck plugin, etc.
+            apply_remote_control(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -502,6 +616,8 @@ pub fn run() {
             save_settings_cmd,
             set_keybind,
             reset_keybinds,
+            get_remote_status,
+            set_remote_control,
             get_meta,
             set_label,
             complete_first_run,

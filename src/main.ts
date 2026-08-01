@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import { check as checkForUpdate } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
@@ -27,11 +28,16 @@ interface Keybinds {
   hide_window: string;
   quick_switch: string;
 }
+interface RemoteControl {
+  enabled: boolean;
+  port: number;
+}
 interface Settings {
   relaunch_after_switch: boolean;
   reopen_minimised: boolean;
   warn_if_game_running: boolean;
   keybinds: Keybinds;
+  remote_control: RemoteControl;
 }
 interface Meta {
   labels: Record<string, string>;
@@ -44,6 +50,11 @@ interface ReleaseInfo {
   current_version: string;
   update_available: boolean;
   fetched: boolean;
+}
+interface RemoteStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
 }
 type Action = "refresh" | "add";
 interface Platform {
@@ -72,6 +83,7 @@ const DEFAULT_SETTINGS: Settings = {
   reopen_minimised: false,
   warn_if_game_running: true,
   keybinds: { show_hide: "Ctrl+Space", hide_window: "Escape", quick_switch: "1" },
+  remote_control: { enabled: false, port: 0 },
 };
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
@@ -771,7 +783,30 @@ async function renderSettings() {
   dataRow.append(openBtn, wipeBtn);
   data.appendChild(dataRow);
 
-  host.append(onSwitch, windows, updates, notesCard, hotkeys, data);
+  const streamdeck = card("Stream Deck", "HotkeysIcon");
+  const remote = await invoke<RemoteStatus>("get_remote_status").catch(() => ({ enabled: false, running: false, port: 0 } as RemoteStatus));
+  settings.remote_control.enabled = remote.enabled;
+  streamdeck.appendChild(toggleRow("Enable external control (loopback)", remote.enabled, async (v) => {
+    try {
+      const port = settings.remote_control.port || 0;
+      const st = await invoke<RemoteStatus>("set_remote_control", { enabled: v, port });
+      settings.remote_control.enabled = st.enabled;
+      setStatus(st.running ? `Control API running on 127.0.0.1:${st.port}.` : "Control API off.");
+      void renderSettings();
+    } catch (e) {
+      setStatus(`Failed: ${e}`, "error");
+      void renderSettings();
+    }
+  }));
+  const remoteInfo = document.createElement("div");
+  remoteInfo.className = "text";
+  remoteInfo.style.lineHeight = "1.55";
+  remoteInfo.textContent = remote.running
+    ? `Running on 127.0.0.1:${remote.port}. Install the AccSwitch Stream Deck plugin and it will discover AccSwitch automatically.`
+    : "Off. Enable to let the AccSwitch Stream Deck plugin switch accounts while the panel is in the tray. Loopback only; no remote access.";
+  streamdeck.appendChild(remoteInfo);
+
+  host.append(onSwitch, windows, updates, notesCard, hotkeys, data, streamdeck);
 }
 
 async function doUpdate() {
@@ -972,6 +1007,9 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   try { settings = { ...DEFAULT_SETTINGS, ...(await invoke<Settings>("get_settings")) }; } catch { /* defaults */ }
   try { meta = await invoke<Meta>("get_meta"); } catch { /* defaults */ }
+
+  // A switch triggered externally (Stream Deck plugin) bumps the webview to refresh.
+  void listen("remote-refresh", () => { void refreshAll(); });
 
   setStatus("Loading…", "busy");
   await refreshAll();

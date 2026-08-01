@@ -21,6 +21,21 @@ pub struct Settings {
     /// User-configurable key bindings (global show/hide + in-app keys).
     #[serde(default)]
     pub keybinds: Keybinds,
+    /// Loopback (127.0.0.1) control API for external tools such as the
+    /// Stream Deck plugin. Off by default.
+    #[serde(default)]
+    pub remote_control: RemoteControl,
+}
+
+/// Opt-in loopback control API. When enabled, AccSwitch listens on
+/// 127.0.0.1 (port 0 = OS-chosen) and writes a discovery file with the
+/// actual port + bearer token so trusted local tools can drive switches.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteControl {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub port: u16,
 }
 
 /// User-configurable key bindings.
@@ -66,6 +81,15 @@ impl Default for Keybinds {
     }
 }
 
+impl Default for RemoteControl {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 0,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -73,6 +97,7 @@ impl Default for Settings {
             reopen_minimised: false,
             warn_if_game_running: true,
             keybinds: Keybinds::default(),
+            remote_control: RemoteControl::default(),
         }
     }
 }
@@ -150,4 +175,34 @@ pub fn wipe_platform_data() -> std::io::Result<()> {
         fs::remove_dir_all(&dir)?;
     }
     Ok(())
+}
+
+// ---------- remote control discovery file ----------
+
+/// Discovery payload written to `remote.json` when the control API is running,
+/// so trusted local tools (e.g. the Stream Deck plugin) can find and authenticate
+/// to the loopback server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteInfo {
+    pub enabled: bool,
+    pub port: u16,
+    pub token: String,
+    pub pid: u32,
+    pub version: String,
+}
+
+pub fn remote_info_path() -> PathBuf {
+    data_dir().join("remote.json")
+}
+
+/// Persist the discovery file.
+pub fn write_remote_info(info: &RemoteInfo) -> std::io::Result<()> {
+    fs::create_dir_all(data_dir())?;
+    let bytes = serde_json::to_vec_pretty(info).expect("remote info serialize");
+    fs::write(remote_info_path(), bytes)
+}
+
+/// Remove the discovery file (called when the control API is stopped).
+pub fn clear_remote_info() {
+    let _ = fs::remove_file(remote_info_path());
 }
