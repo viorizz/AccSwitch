@@ -36,7 +36,7 @@ function setCargoVersion(file, version) {
 }
 
 function gitIsClean() {
-  return execSync("git status --porcelain").toString().trim().length === 0;
+  return execSync("git status --porcelain --untracked-files=no").toString().trim().length === 0;
 }
 
 function gitTags() {
