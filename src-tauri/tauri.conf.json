@@ -44,7 +44,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZGMzQ1QTlCQTAzODM5RjkKUldUNU9UaWdtMW8wYjhlNm5RWkRCVldMV1pEV0Y5cTFUSjhSTDIwV3hIaytJd202ZmYvLytjd3AK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYwNDI3RDA3OTNBMDA4RDgKUldUWUNLQ1RCMzFDWUEzd2FrRW9YQVhyN0ZjaFY4VmVpalJFYXdSUHgxcTQ3RE5SeUs1a3ZwcEYK",
       "endpoints": [
         "https://github.com/viorizz/AccSwitch/releases/latest/download/latest.json"
       ],
