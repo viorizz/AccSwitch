@@ -22,10 +22,16 @@ interface Acct {
   sub: string;
   current: boolean;
 }
+interface Keybinds {
+  show_hide: string;
+  hide_window: string;
+  quick_switch: string;
+}
 interface Settings {
   relaunch_after_switch: boolean;
   reopen_minimised: boolean;
   warn_if_game_running: boolean;
+  keybinds: Keybinds;
 }
 interface Meta {
   labels: Record<string, string>;
@@ -65,11 +71,13 @@ const DEFAULT_SETTINGS: Settings = {
   relaunch_after_switch: true,
   reopen_minimised: false,
   warn_if_game_running: true,
+  keybinds: { show_hide: "Ctrl+Space", hide_window: "Escape", quick_switch: "1" },
 };
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let meta: Meta = { labels: {}, first_run_done: false };
 let busy = false;
+let recordingActive = false;
 let numbered: { p: Platform; a: Acct }[] = [];
 const lastAccts: Map<string, Acct[]> = new Map();
 const runningMap: Map<string, boolean> = new Map();
@@ -120,6 +128,87 @@ function setStatus(text: string, kind: "" | "busy" | "error" = "") {
   const el = $("status");
   el.textContent = text;
   el.className = "status" + (kind ? " " + kind : "");
+}
+
+// ---------- keybind parsing / matching ----------
+// Keybinds are stored normalized as "Mod+…+Key", e.g. "Ctrl+Space", "Escape".
+const MOD_ALIASES: Record<string, string> = {
+  control: "ctrl", ctrl: "ctrl",
+  alt: "alt", opt: "alt", option: "alt",
+  shift: "shift",
+  super: "super", meta: "super", win: "super", cmd: "super", command: "super",
+};
+const KEY_ALIASES: Record<string, string> = {
+  " ": "space", space: "space",
+  escape: "escape", esc: "escape",
+  enter: "enter", return: "enter",
+  tab: "tab", backspace: "backspace",
+};
+function canonMods(arr: string[]): Set<string> {
+  return new Set(arr.map((m) => MOD_ALIASES[m.toLowerCase()] ?? m.toLowerCase()));
+}
+function canonKey(k: string): string {
+  return KEY_ALIASES[k.toLowerCase()] ?? k.toLowerCase();
+}
+function eventMods(e: KeyboardEvent): Set<string> {
+  const s = new Set<string>();
+  if (e.ctrlKey) s.add("ctrl");
+  if (e.altKey) s.add("alt");
+  if (e.shiftKey) s.add("shift");
+  if (e.metaKey) s.add("super");
+  return s;
+}
+function isBareModifier(e: KeyboardEvent): boolean {
+  return !!MOD_ALIASES[e.key.toLowerCase()];
+}
+/// Does this keydown match the given combo? Requires exact modifier set.
+function eventMatchesCombo(e: KeyboardEvent, combo: string): boolean {
+  const parts = combo.split("+").map((s) => s.trim()).filter(Boolean);
+  const keyTok = parts.pop() ?? "";
+  const wantMods = canonMods(parts);
+  if (canonKey(e.key) !== canonKey(keyTok)) return false;
+  const em = eventMods(e);
+  return em.size === wantMods.size && [...wantMods].every((m) => em.has(m));
+}
+/// Turn a keydown into a normalized combo string, or null for a bare modifier.
+function recordCombo(e: KeyboardEvent): string | null {
+  if (isBareModifier(e)) return null;
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Super");
+  let key = e.key === " " ? "Space" : e.key;
+  return [...mods, key].join("+");
+}
+/// Human-friendly display, e.g. "Ctrl + Space", "Esc".
+function prettyCombo(combo: string): string {
+  if (!combo) return "—";
+  return combo
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      switch (p.toLowerCase()) {
+        case "ctrl": return "Ctrl";
+        case "alt": return "Alt";
+        case "shift": return "Shift";
+        case "super": return "Win";
+        case "space": return "Space";
+        case "escape": return "Esc";
+        case "enter": return "Enter";
+        case "tab": return "Tab";
+        case "backspace": return "⌫";
+        default: return p.length === 1 ? p.toUpperCase() : p;
+      }
+    })
+    .join(" + ");
+}
+/// Display label for the quick-switch starting digit, e.g. "1 – 9".
+function quickSwitchLabel(base: string): string {
+  const b = parseInt(base, 10);
+  if (isNaN(b)) return "1 – 9";
+  return b >= 9 ? "9" : `${b} – 9`;
 }
 
 function labelKey(p: Platform, a: Acct): string {
@@ -617,9 +706,41 @@ async function renderSettings() {
   notesCard.appendChild(notesBox);
 
   const hotkeys = card("Hotkeys", "HotkeysIcon");
-  hotkeys.appendChild(hotkeyRow("Quick switch", "1 – 9"));
-  hotkeys.appendChild(hotkeyRow("Hide window", "Esc"));
-  hotkeys.appendChild(hotkeyRow("Open / hide panel", "Ctrl + Space"));
+  hotkeys.appendChild(hotkeyEditRow(
+    "Open / hide panel",
+    () => (settings.keybinds.show_hide ? prettyCombo(settings.keybinds.show_hide) : "Disabled"),
+    (combo) => invoke<Keybinds>("set_keybind", { key: "show_hide", value: combo }),
+    "Global hotkey that surfaces the panel from anywhere. Click, then press a chord. Backspace disables it.",
+  ));
+  hotkeys.appendChild(hotkeyEditRow(
+    "Quick switch",
+    () => quickSwitchLabel(settings.keybinds.quick_switch),
+    async (combo) => {
+      if (combo.length !== 1 || !/[1-9]/.test(combo)) throw new Error("pick a digit 1–9");
+      return invoke<Keybinds>("set_keybind", { key: "quick_switch", value: combo });
+    },
+    "Press a digit to set the start of the 1–9 quick-switch row.",
+  ));
+  hotkeys.appendChild(hotkeyEditRow(
+    "Hide window",
+    () => prettyCombo(settings.keybinds.hide_window),
+    (combo) => invoke<Keybinds>("set_keybind", { key: "hide_window", value: combo }),
+    "Key that hides the panel back to the tray.",
+  ));
+  const resetBtn = document.createElement("button");
+  resetBtn.className = "btn subtle";
+  resetBtn.style.alignSelf = "flex-start";
+  resetBtn.textContent = "Reset to defaults";
+  resetBtn.addEventListener("click", async () => {
+    try {
+      settings = { ...settings, keybinds: await invoke<Keybinds>("reset_keybinds") };
+      setStatus("Keybinds reset to defaults.");
+      void renderSettings();
+    } catch (e) {
+      setStatus(`Reset failed: ${e}`, "error");
+    }
+  });
+  hotkeys.appendChild(resetBtn);
 
   const data = card("Stored data", "StoredDataIcon");
   const text = document.createElement("div");
@@ -698,18 +819,69 @@ function toggleRow(label: string, on: boolean, onChange: (v: boolean) => void): 
   return row;
 }
 
-function hotkeyRow(label: string, keys: string): HTMLElement {
+function hotkeyEditRow(
+  label: string,
+  currentText: () => string,
+  onSave: (combo: string) => Promise<Keybinds>,
+  title: string,
+): HTMLElement {
   const row = document.createElement("div");
   row.className = "hotkey-row";
   const lbl = document.createElement("div");
   lbl.className = "lbl";
   lbl.style.flex = "1";
   lbl.textContent = label;
-  const field = document.createElement("div");
-  field.className = "field";
-  field.textContent = keys;
+  const field = document.createElement("button");
+  field.className = "field recordable";
+  field.type = "button";
+  field.textContent = currentText();
+  field.title = title;
+  field.addEventListener("click", () => startRecording(field, currentText, onSave));
   row.append(lbl, field);
   return row;
+}
+
+/// Listen for one key chord, send it to the backend, and reflect the result.
+/// Escape cancels; Backspace clears (used to disable the global hotkey).
+function startRecording(
+  field: HTMLButtonElement,
+  currentText: () => string,
+  onSave: (combo: string) => Promise<Keybinds>,
+) {
+  if (field.dataset.recording === "1") return;
+  field.dataset.recording = "1";
+  field.classList.add("recording");
+  const prev = field.textContent;
+  field.textContent = "Press keys…";
+  recordingActive = true;
+  field.blur();
+
+  const finish = (cancelled: boolean) => {
+    recordingActive = false;
+    field.dataset.recording = "0";
+    field.classList.remove("recording");
+    field.textContent = cancelled ? prev : currentText();
+    window.removeEventListener("keydown", onKey, true);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") { finish(true); return; }
+    if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      onSave("")
+        .then((kb) => { settings = { ...settings, keybinds: kb }; finish(false); })
+        .catch((err) => { setStatus(`Keybind not saved: ${err}`, "error"); finish(true); });
+      return;
+    }
+    const combo = recordCombo(e);
+    if (!combo) return; // a bare modifier — keep listening for the full chord
+    onSave(combo)
+      .then((kb) => { settings = { ...settings, keybinds: kb }; finish(false); })
+      .catch((err) => { setStatus(`Keybind not saved: ${err}`, "error"); finish(true); });
+  };
+
+  window.addEventListener("keydown", onKey, true);
 }
 
 async function update(patch: Partial<Settings>) {
@@ -760,17 +932,36 @@ window.addEventListener("DOMContentLoaded", async () => {
   buildSections();
 
   window.addEventListener("keydown", (e) => {
+    // While recording a keybind, the recorder owns key handling.
+    if (recordingActive) return;
+
+    const inField =
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target as HTMLElement | null)?.isContentEditable === true;
+
+    // Escape always closes the modal / blurs an input, regardless of binding.
     if (e.key === "Escape") {
       const modal = $("modal");
       if (modal.classList.contains("show")) { closeAddModal(); return; }
       if (e.target instanceof HTMLInputElement) { (e.target as HTMLInputElement).blur(); return; }
+    }
+
+    // Configurable hide-to-tray key (ignored while typing in a field).
+    if (!inField && eventMatchesCombo(e, settings.keybinds.hide_window)) {
+      e.preventDefault();
       void getCurrentWindow().hide();
       return;
     }
-    if (e.key >= "1" && e.key <= "9") {
-      const idx = Number(e.key) - 1;
-      const item = numbered[idx];
-      if (item) void switchTo(item.p, item.a);
+
+    // Configurable quick-switch digit row.
+    if (!inField) {
+      const base = parseInt(settings.keybinds.quick_switch, 10);
+      if (!isNaN(base) && !e.ctrlKey && !e.altKey && !e.metaKey && e.key >= String(base) && e.key <= "9") {
+        const idx = Number(e.key) - base;
+        const item = numbered[idx];
+        if (item) { e.preventDefault(); void switchTo(item.p, item.a); }
+      }
     }
   });
 
@@ -779,7 +970,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     try { await invoke("complete_first_run"); } catch { /* ignore */ }
   });
 
-  try { settings = await invoke<Settings>("get_settings"); } catch { /* defaults */ }
+  try { settings = { ...DEFAULT_SETTINGS, ...(await invoke<Settings>("get_settings")) }; } catch { /* defaults */ }
   try { meta = await invoke<Meta>("get_meta"); } catch { /* defaults */ }
 
   setStatus("Loading…", "busy");

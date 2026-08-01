@@ -18,10 +18,52 @@ pub struct Settings {
     /// Warn if a game is running before switching.
     #[serde(default = "default_true")]
     pub warn_if_game_running: bool,
+    /// User-configurable key bindings (global show/hide + in-app keys).
+    #[serde(default)]
+    pub keybinds: Keybinds,
+}
+
+/// User-configurable key bindings.
+///
+/// `show_hide` is an OS-level global hotkey (works when AccSwitch is in the
+/// tray). `hide_window` and `quick_switch` are in-app keys handled by the
+/// webview. Strings are stored in a normalized `"Mod+…+Key"` form, e.g.
+/// `"Ctrl+Space"`, `"Escape"`, `"1"`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Keybinds {
+    /// Global OS hotkey to surface / hide the panel.
+    #[serde(default = "default_show_hide")]
+    pub show_hide: String,
+    /// In-app key that hides the window to the tray.
+    #[serde(default = "default_hide_window")]
+    pub hide_window: String,
+    /// Starting digit (1–9) for quick-switch; slots run `quick_switch..=9`.
+    #[serde(default = "default_quick_switch")]
+    pub quick_switch: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_show_hide() -> String {
+    String::from("Ctrl+Space")
+}
+fn default_hide_window() -> String {
+    String::from("Escape")
+}
+fn default_quick_switch() -> String {
+    String::from("1")
+}
+
+impl Default for Keybinds {
+    fn default() -> Self {
+        Self {
+            show_hide: default_show_hide(),
+            hide_window: default_hide_window(),
+            quick_switch: default_quick_switch(),
+        }
+    }
 }
 
 impl Default for Settings {
@@ -30,6 +72,7 @@ impl Default for Settings {
             relaunch_after_switch: true,
             reopen_minimised: false,
             warn_if_game_running: true,
+            keybinds: Keybinds::default(),
         }
     }
 }

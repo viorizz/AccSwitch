@@ -289,6 +289,13 @@ html, body {
 }
 .hotkey-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); }
 .hotkey-row .field { padding: 5px 9px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--surface-border); font: 600 11px ui-monospace, monospace; }
+.hotkey-row .field.recordable { cursor: pointer; color: var(--text-2); }
+.hotkey-row .field.recordable:hover { border-color: var(--surface-border-strong); color: var(--text); }
+.hotkey-row .field.recording {
+  border-color: var(--acc, #3ddc84); color: var(--acc, #3ddc84); background: var(--acc-soft, rgba(61,220,132,.16));
+  animation: kbpulse 1s ease-in-out infinite;
+}
+@keyframes kbpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 
 /* ---------- manage ---------- */
 .manage-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }

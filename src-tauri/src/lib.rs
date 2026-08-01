@@ -6,13 +6,22 @@ mod switcher;
 mod telemetry;
 mod vdf;
 
+use std::sync::Mutex;
+
 use platforms::steam::SteamAccount;
-use state::{Meta, Settings};
+use state::{Keybinds, Meta, Settings};
 use tauri::Manager;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Holds runtime-only data the app needs to mutate after setup. Currently the
+/// currently-registered global shortcut, so it can be cleanly swapped on rebind.
+#[derive(Default)]
+struct AppState {
+    global_shortcut: Mutex<Option<Shortcut>>,
+}
 
 fn err_str<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -216,6 +225,51 @@ fn save_settings_cmd(settings: Settings) -> Result<(), String> {
     state::save_settings(&settings).map_err(err_str)
 }
 
+// ---------- Keybinds ----------
+
+/// Update a single key binding. `key` is one of `show_hide`, `hide_window`,
+/// `quick_switch`. The global hotkey is re-registered before persisting; on
+/// failure the setting is left untouched and the error is returned.
+#[tauri::command]
+fn set_keybind(app: tauri::AppHandle, key: String, value: String) -> Result<Keybinds, String> {
+    let mut s = state::load_settings();
+    let v = value.trim().to_string();
+    match key.as_str() {
+        "show_hide" => {
+            // Register first; if the OS rejects it, don't persist the change.
+            register_global(&app, &v)?;
+            s.keybinds.show_hide = v;
+        }
+        "hide_window" => {
+            if v.is_empty() {
+                return Err("Hide key can't be empty.".to_string());
+            }
+            s.keybinds.hide_window = v;
+        }
+        "quick_switch" => {
+            let d = v.chars().next().unwrap_or('0');
+            if !d.is_ascii_digit() || d == '0' {
+                return Err("Quick switch must be a digit 1–9.".to_string());
+            }
+            s.keybinds.quick_switch = d.to_string();
+        }
+        other => return Err(format!("Unknown keybind \"{}\"", other)),
+    }
+    state::save_settings(&s).map_err(err_str)?;
+    Ok(s.keybinds.clone())
+}
+
+/// Restore every key binding to its default and re-register the global hotkey.
+#[tauri::command]
+fn reset_keybinds(app: tauri::AppHandle) -> Result<Keybinds, String> {
+    let defaults = Keybinds::default();
+    register_global(&app, &defaults.show_hide)?;
+    let mut s = state::load_settings();
+    s.keybinds = defaults.clone();
+    state::save_settings(&s).map_err(err_str)?;
+    Ok(defaults)
+}
+
 // ---------- Account metadata (labels) + first run ----------
 
 #[tauri::command]
@@ -283,6 +337,93 @@ fn toggle_main(app: &tauri::AppHandle) {
     }
 }
 
+// ---------- configurable global hotkey ----------
+
+/// Translate a normalized keybind string (e.g. `"Ctrl+Space"`, `"Win+Z"`)
+/// into the form Tauri's `Shortcut` parser expects (`"Control+Space"`,
+/// `"Super+KeyZ"`). Digits become `DigitN`, single letters become `KeyX`.
+fn tauri_combo(normalized: &str) -> String {
+    let mut parts: Vec<String> = normalized
+        .split('+')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // Map the final (key) token to a Tauri `Code` name.
+    let mapped_key: Option<String> = parts.last().map(|last| {
+        let l = last.to_lowercase();
+        match l.as_str() {
+            "esc" | "escape" => "Escape".to_string(),
+            "space" => "Space".to_string(),
+            "enter" | "return" => "Enter".to_string(),
+            "tab" => "Tab".to_string(),
+            "backspace" => "Backspace".to_string(),
+            "insert" => "Insert".to_string(),
+            "del" | "delete" => "Delete".to_string(),
+            "home" => "Home".to_string(),
+            "end" => "End".to_string(),
+            "pageup" => "PageUp".to_string(),
+            "pagedown" => "PageDown".to_string(),
+            "up" => "ArrowUp".to_string(),
+            "down" => "ArrowDown".to_string(),
+            "left" => "ArrowLeft".to_string(),
+            "right" => "ArrowRight".to_string(),
+            s if s.len() == 1 && s.chars().next().unwrap().is_ascii_digit() => {
+                format!("Digit{}", last)
+            }
+            s if s.len() == 1 && s.chars().next().unwrap().is_ascii_alphabetic() => {
+                let up = last.chars().next().unwrap().to_ascii_uppercase();
+                format!("Key{}", up)
+            }
+            _ => last.clone(),
+        }
+    });
+    if let (Some(last), Some(mk)) = (parts.last_mut(), mapped_key) {
+        *last = mk;
+    }
+
+    // Normalize modifier spellings across all tokens.
+    for p in parts.iter_mut() {
+        *p = match p.to_lowercase().as_str() {
+            "ctrl" => "Control".to_string(),
+            "opt" | "option" => "Alt".to_string(),
+            "win" | "meta" | "cmd" | "command" => "Super".to_string(),
+            other => other.to_string(),
+        };
+    }
+    parts.join("+")
+}
+
+/// Unregister any previously-bound global shortcut, then register `combo`
+/// (parsed from the normalized form). An empty `combo` disables the hotkey.
+fn register_global(app: &tauri::AppHandle, combo: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if let Ok(mut guard) = state.global_shortcut.lock() {
+        if let Some(old) = guard.take() {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+        return Ok(()); // hotkey intentionally disabled
+    }
+    let tcombo = tauri_combo(trimmed);
+    let shortcut: Shortcut = tcombo
+        .parse::<Shortcut>()
+        .map_err(|e| format!("Invalid shortcut \"{}\": {}", trimmed, e))?;
+    app.global_shortcut()
+        .on_shortcut(shortcut.clone(), |app, _s, event| {
+            if event.state == ShortcutState::Pressed {
+                toggle_main(app);
+            }
+        })
+        .map_err(err_str)?;
+    if let Ok(mut guard) = state.global_shortcut.lock() {
+        *guard = Some(shortcut);
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = state::ensure_data_dir();
@@ -295,6 +436,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .manage(AppState::default())
         .setup(|app| {
             // System tray: Show / Quit.
             let show_i = MenuItem::with_id(app, "show", "Show AccSwitch", true, None::<&str>)?;
@@ -322,14 +464,10 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Global hotkey: Ctrl+Space shows/hides the panel.
-            let shortcut = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
-            app.global_shortcut()
-                .on_shortcut(shortcut, |app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        toggle_main(app);
-                    }
-                })?;
+            // Global hotkey: surface / hide the panel. Driven by user settings
+            // (defaults to Ctrl+Space); rebinding happens via `set_keybind`.
+            let show_hide = state::load_settings().keybinds.show_hide.clone();
+            register_global(app.handle(), &show_hide)?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -362,6 +500,8 @@ pub fn run() {
             discord_add_new,
             get_settings,
             save_settings_cmd,
+            set_keybind,
+            reset_keybinds,
             get_meta,
             set_label,
             complete_first_run,
