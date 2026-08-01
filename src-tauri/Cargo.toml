@@ -1,6 +1,6 @@
 [package]
 name = "accswitch"
-version = "0.0.1"
+version = "0.0.2"
 description = "Fast, minimal, privacy-first account switcher for Steam, Epic Games and Discord"
 authors = ["AccSwitch"]
 edition = "2021"
