@@ -92,6 +92,52 @@ fn read_from_dir(dir: &PathBuf) -> Option<DiscordIdentity> {
     parse_identity(&raw)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_current_underscore_state_payload() {
+        // Shape observed in Discord 1.0.9255 (Aug 2026): `_state` + `_version`.
+        let raw = br#"{"_state":{"users":[{"id":"359026729500803082","avatar":"abc123","username":"viorise","discriminator":"0","tokenStatus":2,"pushSyncState":null}],"canUseMobile":false},"_version":1}"#;
+        let id = parse_identity(raw).expect("should parse");
+        assert_eq!(id.id, "359026729500803082");
+        assert_eq!(id.username, "viorise");
+        assert_eq!(id.avatar, "abc123");
+    }
+
+    #[test]
+    fn parses_legacy_plain_state_payload() {
+        let raw = br#"{"state":{"users":[{"id":"123","username":"legacy","avatar":""}]}}"#;
+        let id = parse_identity(raw).expect("should parse");
+        assert_eq!(id.id, "123");
+        assert_eq!(id.username, "legacy");
+    }
+
+    #[test]
+    fn rejects_payload_without_users() {
+        let raw = br#"{"_state":{},"_version":1}"#;
+        assert!(parse_identity(raw).is_none());
+    }
+
+    #[test]
+    fn rejects_user_with_empty_id() {
+        let raw = br#"{"_state":{"users":[{"id":"","username":"x"}]}}"#;
+        assert!(parse_identity(raw).is_none());
+    }
+
+    /// Diagnostic against this machine's live Discord install. Discord may be
+    /// running; the reader works on a temp copy. Run with:
+    /// `cargo test -p accswitch --lib -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn reads_live_identity() {
+        let id = read_identity();
+        println!("live identity: {id:?}");
+        assert!(id.is_some(), "no live Discord session found");
+    }
+}
+
 fn parse_identity(raw: &[u8]) -> Option<DiscordIdentity> {
     // Chrome may store the value verbatim (UTF-8 JSON) or with a leading type
     // byte. Try a few offsets until JSON parses.
@@ -100,7 +146,11 @@ fn parse_identity(raw: &[u8]) -> Option<DiscordIdentity> {
             break;
         }
         if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw[skip..]) {
-            let user = val.get("state").and_then(|s| s.get("users"))?.get(0)?;
+            // Newer Discord builds prefix their Flux-store payloads with an
+            // underscore (`_state`, alongside `_version`); older ones used a
+            // bare `state`. Accept either.
+            let state = val.get("_state").or_else(|| val.get("state"))?;
+            let user = state.get("users")?.get(0)?;
             let id = user.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             if id.is_empty() {
                 return None;

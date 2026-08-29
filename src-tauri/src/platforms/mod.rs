@@ -1,6 +1,7 @@
 //! Platform switcher modules. Each platform owns its own add/list/switch/remove
 //! flow, composing the shared swap-engine primitives in `crate::switcher`.
 
+#[cfg(feature = "discord")]
 pub mod discord;
 pub mod epic;
 pub mod steam;

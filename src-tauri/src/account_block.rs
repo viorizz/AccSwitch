@@ -358,12 +358,26 @@ pub fn remove(spec: &Spec, uid: &str) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// "Add new account": close the client, wipe its live session so the launcher
+/// "Add new account": close the client, snapshot the current session (so
+/// signing out never loses an account), wipe the live session so the launcher
 /// shows a fresh login screen, then relaunch it. The user signs in themselves;
 /// a later save captures the new session.
-pub fn add_new(spec: &Spec, relaunch: bool) -> Result<(), EngineError> {
+///
+/// `snapshot_session` returns `Some((uid, display_name))` for the currently
+/// signed-in account, or `None` when there is no live session (or the platform
+/// cannot name one). Errors from a failed snapshot abort the wipe — a sign-out
+/// must never destroy a session we failed to preserve.
+pub fn add_new<F>(spec: &Spec, relaunch: bool, snapshot_session: F) -> Result<(), EngineError>
+where
+    F: Fn() -> Option<(String, String)>,
+{
     switcher::kill_by_names(spec.kill_names)?;
     switcher::wait_until_none(spec.kill_names, Duration::from_secs(15));
+
+    if let Some((uid, name)) = snapshot_session() {
+        save_current(spec, &name, || Ok(uid.clone()))?;
+    }
+
     clear_session(spec)?;
     if relaunch {
         switcher::launch_with_args(&spec.exe, &spec.launch_args)?;

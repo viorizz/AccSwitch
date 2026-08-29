@@ -159,11 +159,60 @@ pub fn remove(uid: &str) -> Result<(), EngineError> {
 }
 
 /// Wipe Discord's live session and relaunch so the user can sign into a new
-/// account. Follow up with [`save_current`] to capture it.
+/// account. The current session is snapshotted first (under its saved name, or
+/// the live username) so signing out never loses an account. Follow up with
+/// [`save_current`] to capture the new login.
+///
+/// Caveat: if the default browser still holds a live discord.com session,
+/// Discord's passwordless "log in with browser" flow re-signs the same account
+/// in within seconds of the relaunch (it opens the browser itself). We detect
+/// that resurrection and surface actionable guidance instead of silently
+/// pretending the sign-out stuck.
 pub fn add_new(relaunch: bool) -> Result<(), EngineError> {
     let exe = exe_path()
         .ok_or_else(|| EngineError::NotFound("Discord install".into()))?
         .to_string_lossy()
         .into_owned();
-    account_block::add_new(&spec(&exe), relaunch)
+    let prior_uid = current_snapshot().map(|(uid, _)| uid);
+    account_block::add_new(&spec(&exe), relaunch, current_snapshot)?;
+
+    if relaunch {
+        if let Some(old_uid) = prior_uid {
+            if same_account_resurrected(&old_uid) {
+                return Err(EngineError::Other(RESURRECTION_MSG.into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// After a wipe + relaunch, poll the fresh profile for a while. True if the
+/// SAME account reappears — Discord's browser handoff re-logged it in. A
+/// different uid is fine (the user is already signing into the new account),
+/// and nothing within the window means the login screen is up as intended.
+fn same_account_resurrected(old_uid: &str) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Some(identity) = leveldb_reader::read_identity() {
+            return identity.id == old_uid;
+        }
+    }
+    false
+}
+
+/// Guidance shown when Discord's browser handoff defeats the sign-out.
+const RESURRECTION_MSG: &str = "Discord signed back in automatically: your web browser is still logged into discord.com and approved the login. To add a different account, first log out of discord.com in your browser (avatar → Log Out), then run Add account again.";
+
+/// `(uid, display_name)` for the live session, if Discord is signed in.
+/// Prefers the name already saved in `ids.json` so renames stick.
+fn current_snapshot() -> Option<(String, String)> {
+    let identity = leveldb_reader::read_identity()?;
+    let ids = account_block::read_ids(KEY);
+    let name = match ids.get(&identity.id) {
+        Some(n) if !n.trim().is_empty() => n.clone(),
+        _ if !identity.username.is_empty() => identity.username.clone(),
+        _ => return None,
+    };
+    Some((identity.id, name))
 }

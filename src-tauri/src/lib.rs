@@ -1,4 +1,5 @@
 mod account_block;
+#[cfg(feature = "discord")]
 mod leveldb_reader;
 mod platforms;
 mod remote;
@@ -185,41 +186,98 @@ fn epic_add_new(relaunch: bool) -> Result<(), String> {
     platforms::epic::add_new(relaunch).map_err(err_str)
 }
 
-// ---------- Discord ----------
+// ---------- Discord (feature-gated; ships disabled, see README) ----------
+//
+// The real implementation only builds with `--features discord`. Without it,
+// the commands stay registered but report "not installed" / "disabled" so the
+// IPC surface never changes shape between builds.
 
+#[cfg_attr(feature = "discord", allow(dead_code))]
+const DISCORD_DISABLED: &str =
+    "Discord support is disabled in this build of AccSwitch.";
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_installed() -> bool {
     platforms::discord::installed()
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_installed() -> bool {
+    false
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_running() -> bool {
     platforms::discord::is_running()
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_running() -> bool {
+    false
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_list_accounts() -> Result<Vec<platforms::Account>, String> {
     platforms::discord::list_accounts().map_err(err_str)
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_list_accounts() -> Result<Vec<platforms::Account>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_save_current(name: String) -> Result<platforms::Account, String> {
     platforms::discord::save_current(&name).map_err(err_str)
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_save_current(_name: String) -> Result<platforms::Account, String> {
+    Err(DISCORD_DISABLED.into())
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_switch(uid: String, relaunch: bool) -> Result<(), String> {
     platforms::discord::switch(&uid, relaunch).map_err(err_str)
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_switch(_uid: String, _relaunch: bool) -> Result<(), String> {
+    Err(DISCORD_DISABLED.into())
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_remove(uid: String) -> Result<(), String> {
     platforms::discord::remove(&uid).map_err(err_str)
 }
 
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_remove(_uid: String) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(feature = "discord")]
 #[tauri::command]
 fn discord_add_new(relaunch: bool) -> Result<(), String> {
     platforms::discord::add_new(relaunch).map_err(err_str)
+}
+
+#[cfg(not(feature = "discord"))]
+#[tauri::command]
+fn discord_add_new(_relaunch: bool) -> Result<(), String> {
+    Err(DISCORD_DISABLED.into())
 }
 
 // ---------- Settings ----------

@@ -136,11 +136,25 @@ pub fn remove(uid: &str) -> Result<(), EngineError> {
 }
 
 /// Wipe the live Epic session and relaunch the launcher so the user can sign
-/// into a new account themselves. Follow up with [`save_current`] to capture it.
+/// into a new account themselves. If the current account was saved before, its
+/// session is re-snapshotted first so signing out never loses it (Epic stores
+/// no display name on disk, so an unknown-but-signed-in account can't be
+/// auto-named and still requires an explicit save). Follow up with
+/// [`save_current`] to capture the new login.
 pub fn add_new(relaunch: bool) -> Result<(), EngineError> {
     let exe = exe_path()
         .ok_or_else(|| EngineError::NotFound("Epic install".into()))?
         .to_string_lossy()
         .into_owned();
-    account_block::add_new(&spec(&exe), relaunch)
+    account_block::add_new(&spec(&exe), relaunch, current_snapshot)
+}
+
+/// `(uid, display_name)` for the live session if it already has a saved name.
+fn current_snapshot() -> Option<(String, String)> {
+    let uid = current_uid();
+    if uid.is_empty() {
+        return None;
+    }
+    let name = account_block::read_ids(KEY).get(&uid).cloned()?;
+    Some((uid, name))
 }

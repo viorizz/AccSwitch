@@ -230,6 +230,12 @@ function dispName(p: Platform, a: Acct): string {
   return meta.labels[labelKey(p, a)] || a.name;
 }
 
+// Discord ships disabled in releases (see README, “Why no Discord?”): its
+// undocumented LevelDB internals plus passwordless browser login made the
+// support risk outweigh the value. Flip to true to bring it back — the
+// backend command surface stays in place either way.
+const ENABLE_DISCORD = false;
+
 const PLATFORMS: Platform[] = [
   {
     key: "steam", name: "Steam", letter: "S", cls: "steam", color: "#58a7de", iconBase: "Steam",
@@ -250,13 +256,15 @@ const PLATFORMS: Platform[] = [
     actions: ["add"], addMode: "capture", saveCurrent: "epic_save_current", addNew: "epic_add_new",
     map: (a) => ({ id: a.id, name: a.name || a.id, sub: a.account_name || "Epic Games", current: !!a.current }),
   },
-  {
-    key: "discord", name: "Discord", letter: "D", cls: "discord", color: "#5865f2", iconBase: "Discord",
-    installed: "discord_installed", running: "discord_running",
-    list: "discord_list_accounts", switchCmd: "discord_switch", removeCmd: "discord_remove",
-    actions: ["add"], addMode: "capture", saveCurrent: "discord_save_current", addNew: "discord_add_new",
-    map: (a) => ({ id: a.id, name: a.name || a.id, sub: a.account_name || "Discord", current: !!a.current }),
-  },
+  ...(ENABLE_DISCORD
+    ? [{
+        key: "discord", name: "Discord", letter: "D", cls: "discord", color: "#5865f2", iconBase: "Discord",
+        installed: "discord_installed", running: "discord_running",
+        list: "discord_list_accounts", switchCmd: "discord_switch", removeCmd: "discord_remove",
+        actions: ["add"], addMode: "capture", saveCurrent: "discord_save_current", addNew: "discord_add_new",
+        map: (a: any) => ({ id: a.id, name: a.name || a.id, sub: a.account_name || "Discord", current: !!a.current }),
+      } as Platform]
+    : []),
 ];
 
 const navActive = (view: string) => !!document.querySelector(`.nav-mark[data-view="${view}"]`)?.classList.contains("active");
@@ -365,7 +373,7 @@ function actionButtons(p: Platform): HTMLButtonElement[] {
       btn.title = "Re-scan saved accounts.";
       btn.addEventListener("click", () => { setStatus(`Refreshing ${p.name}…`, "busy"); void refreshAll(); });
     } else {
-      btn.title = "Sign out of the current account and open a fresh sign-in.";
+      btn.title = "Save the current account, sign out, and open a fresh sign-in.";
       btn.addEventListener("click", () => openAddModal(p));
     }
     out.push(btn);
@@ -385,7 +393,7 @@ function renderChips(p: Platform, accts: Acct[]) {
   if (!accts.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = `No ${p.name} accounts saved yet. Click “Add account” to sign out of the current one and sign into another.`;
+    empty.textContent = `No ${p.name} accounts saved yet. Click “Add account” to save the current one, sign out, and sign into another.`;
     chipsHost.appendChild(empty);
     for (const b of actionButtons(p)) chipsHost.appendChild(b);
     return;
@@ -507,7 +515,7 @@ async function removeAccount(p: Platform, a: Acct) {
   }
 }
 
-// ---------- add modal: capture (Epic/Discord) or signout (Steam) ----------
+// ---------- add modal: capture (Epic) or signout (Steam) ----------
 
 function openAddModal(p: Platform) {
   if (!p.addNew) return;
@@ -540,7 +548,7 @@ function openAddModal(p: Platform) {
         <div class="num">1</div>
         <div style="flex:1">
           <h4>Sign out &amp; open ${p.name}</h4>
-          <p>We'll sign you out of the current account and reopen ${p.name} on its login screen. You enter your password there — AccSwitch never sees it.</p>
+          <p>We'll save the current account, sign you out, and reopen ${p.name} on its login screen. You enter your password there — AccSwitch never sees it.</p>
           <div class="modal-row" style="margin-top:8px"><button class="btn primary" id="add-open">Sign out &amp; open ${p.name}</button></div>
         </div>
       </div>

@@ -179,23 +179,32 @@ fn route(
 
 fn health_json(app: &tauri::AppHandle) -> String {
     let v = app.package_info().version.to_string();
+    let platforms: &[&str] = if cfg!(feature = "discord") {
+        &["steam", "epic", "discord"]
+    } else {
+        &["steam", "epic"]
+    };
     format!(
-        r#"{{"ok":true,"version":"{}","platforms":["steam","epic","discord"]}}"#,
-        v
+        r#"{{"ok":true,"version":"{}","platforms":{}}}"#,
+        v,
+        serde_json::to_string(platforms).unwrap_or_else(|_| r#"["steam","epic"]"#.into())
     )
 }
 
 fn accounts_json() -> Result<String, String> {
     let steam = crate::platforms::steam::list_accounts().unwrap_or_default();
     let epic = crate::platforms::epic::list_accounts().unwrap_or_default();
-    let discord = crate::platforms::discord::list_accounts().unwrap_or_default();
-    serde_json::json!({
+    #[cfg_attr(not(feature = "discord"), allow(unused_mut))]
+    let mut map = serde_json::json!({
         "steam": steam,
         "epic": epic,
-        "discord": discord,
-    })
-    .to_string()
-    .pipe(Ok)
+    });
+    #[cfg(feature = "discord")]
+    {
+        map["discord"] =
+            serde_json::json!(crate::platforms::discord::list_accounts().unwrap_or_default());
+    }
+    map.to_string().pipe(Ok)
 }
 
 #[derive(Deserialize)]
@@ -214,6 +223,7 @@ fn switch(app: &tauri::AppHandle, body: &str) -> (u16, String) {
     let res = match parsed.platform.as_str() {
         "steam" => crate::platforms::steam::switch(&parsed.id, parsed.relaunch).map_err(crate::err_str),
         "epic" => crate::platforms::epic::switch(&parsed.id, parsed.relaunch).map_err(crate::err_str),
+        #[cfg(feature = "discord")]
         "discord" => crate::platforms::discord::switch(&parsed.id, parsed.relaunch).map_err(crate::err_str),
         other => Err(format!("unknown platform \"{other}\"")),
     };

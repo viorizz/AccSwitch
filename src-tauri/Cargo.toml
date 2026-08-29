@@ -1,9 +1,16 @@
 [package]
 name = "accswitch"
 version = "0.0.2"
-description = "Fast, minimal, privacy-first account switcher for Steam, Epic Games and Discord"
+description = "Fast, minimal, privacy-first account switcher for Steam and Epic Games"
 authors = ["AccSwitch"]
 edition = "2021"
+
+[features]
+# Discord switching ships disabled in releases: its session store is
+# undocumented LevelDB internals that Discord can break anytime, and its
+# passwordless browser login can silently re-sign accounts after a wipe.
+# Build with `--features discord` to bring it back.
+discord = ["dep:rusty-leveldb"]
 
 [lib]
 # The `_lib` suffix may seem redundant but is necessary
@@ -28,7 +35,7 @@ serde_json = "1"
 thiserror = "1"
 winreg = "0.52"
 glob = "0.3"
-rusty-leveldb = "4.0"
+rusty-leveldb = { version = "4.0", optional = true }
 getrandom = "0.2"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
