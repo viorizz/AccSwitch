@@ -6,6 +6,8 @@ Built with [Tauri v2](https://tauri.app) (Rust core + lightweight webview). It s
 client's own local session files to change accounts — **no passwords or tokens are ever
 stored, read, or transmitted** by AccSwitch.
 
+![AccSwitch in action](gif/readmeshowoff.gif)
+
 ## Download
 
 Grab the installer from the
