@@ -137,12 +137,18 @@ pub fn ensure_data_dir() -> std::io::Result<()> {
     fs::create_dir_all(data_dir())
 }
 
+/// How many accounts can be pinned per platform.
+pub const MAX_PINS: usize = 3;
+
 /// Non-secret account metadata and one-time setup state.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Meta {
     /// Display-name overrides keyed by `"<platform>:<id>"`.
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// Pinned account ids per platform, in pin order (at most [`MAX_PINS`]).
+    #[serde(default)]
+    pub pins: BTreeMap<String, Vec<String>>,
     /// Whether the first-run welcome has been completed.
     #[serde(default)]
     pub first_run_done: bool,

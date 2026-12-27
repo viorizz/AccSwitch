@@ -467,6 +467,18 @@ fn set_label(platform: String, id: String, label: String) -> Result<Meta, String
     Ok(m)
 }
 
+/// Replace the pinned accounts of one platform.
+#[tauri::command]
+fn set_pins(platform: String, ids: Vec<String>) -> Result<Meta, String> {
+    if ids.len() > state::MAX_PINS {
+        return Err(i18n::t("error.pin_limit", &[("max", &state::MAX_PINS.to_string())]));
+    }
+    let mut m = state::load_meta();
+    m.pins.insert(platform, ids);
+    state::save_meta(&m).map_err(err_str)?;
+    Ok(m)
+}
+
 #[tauri::command]
 fn complete_first_run() -> Result<(), String> {
     let mut m = state::load_meta();
@@ -691,6 +703,7 @@ pub fn run() {
             set_remote_control,
             get_meta,
             set_label,
+            set_pins,
             complete_first_run,
             open_data_dir,
             wipe_all_sessions,

@@ -39,6 +39,7 @@ repo behind a `discord` build flag, in case that ever changes.)
 - **Steam** — rewrites `loginusers.vdf` + the `AutoLoginUser` registry value, then relaunches.
 - **Epic Games** — swaps the new launcher's `auth` files + its Credential Manager entry.
 - Per-platform account chips, **1–9 quick-switch** keys, custom dark UI with your own icons.
+- **Pin** up to 3 accounts per platform to keep them first.
 - Lives in the **tray**; **Ctrl+Space** surfaces the panel; close/Esc hide to tray.
 - **Sign out & open** flow to add new accounts easily — your current session is snapshotted
   first, so signing out never loses an account.

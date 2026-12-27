@@ -43,6 +43,7 @@ interface Settings {
 }
 interface Meta {
   labels: Record<string, string>;
+  pins: Record<string, string[]>;
   first_run_done: boolean;
 }
 interface ReleaseInfo {
@@ -90,11 +91,13 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
-let meta: Meta = { labels: {}, first_run_done: false };
+let meta: Meta = { labels: {}, pins: {}, first_run_done: false };
 let busy = false;
 let recordingActive = false;
 let numbered: { p: Platform; a: Acct }[] = [];
 const lastAccts: Map<string, Acct[]> = new Map();
+/// Platforms in "remove accounts" mode, with the ids ticked so far.
+const selecting: Map<string, Set<string>> = new Map();
 const runningMap: Map<string, boolean> = new Map();
 
 // ---------- Off/On icon swapping ----------
@@ -342,10 +345,7 @@ async function loadPlatform(p: Platform): Promise<Acct[]> {
   $(`state-${p.key}`).textContent = t(installed ? (running ? "home.running" : "home.closed") : "home.not_installed");
   $(`dot-${p.key}`).className = "dot" + (running ? " on" : "");
 
-  if (!installed) {
-    renderChips(p, []);
-    return [];
-  }
+  if (!installed) return [];
   let accts: Acct[] = [];
   try {
     const raw = await invoke<any[]>(p.list);
@@ -353,32 +353,65 @@ async function loadPlatform(p: Platform): Promise<Acct[]> {
   } catch (e) {
     setStatus(t("home.read_failed", { platform: p.name, error: e }), "error");
   }
-  renderChips(p, accts);
   return accts;
 }
 
-function actionButtons(p: Platform): HTMLButtonElement[] {
-  const out: HTMLButtonElement[] = [];
-  for (const a of p.actions) {
-    const btn = document.createElement("button");
-    btn.className = "section-add";
+function actionButton(label: string, iconName: string, title: string, onClick: () => void): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.className = "section-add";
+  btn.title = title;
+  if (iconName) {
     const img = document.createElement("img");
     img.className = "ico";
-    img.src = icon(a === "refresh" ? "RefreshIcon" : "PlusIcon");
+    img.src = icon(iconName);
     btn.appendChild(img);
-    const label = document.createElement("span");
-    label.textContent = t(a === "refresh" ? "home.refresh" : "home.add");
-    btn.appendChild(label);
-    if (a === "refresh") {
-      btn.title = t("home.refresh_hint");
-      btn.addEventListener("click", () => { setStatus(t("home.refreshing", { platform: p.name }), "busy"); void refreshAll(); });
-    } else {
-      btn.title = t("home.add_hint");
-      btn.addEventListener("click", () => openAddModal(p));
-    }
-    out.push(btn);
+  }
+  btn.append(label);
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function actionButtons(p: Platform, accts: Acct[]): HTMLButtonElement[] {
+  const picked = selecting.get(p.key);
+  if (picked) {
+    const del = actionButton(t("home.remove_selected", { count: picked.size }), "TrashIcon", "", () => void removeSelected(p));
+    del.classList.add("danger");
+    del.disabled = !picked.size;
+    const cancel = actionButton(t("common.cancel"), "", "", () => { selecting.delete(p.key); renderHome(); });
+    return [del, cancel];
+  }
+  const out = p.actions.map((a) => a === "refresh"
+    ? actionButton(t("home.refresh"), "RefreshIcon", t("home.refresh_hint"), () => { setStatus(t("home.refreshing", { platform: p.name }), "busy"); void refreshAll(); })
+    : actionButton(t("home.add"), "PlusIcon", t("home.add_hint"), () => openAddModal(p)));
+  if (accts.some((a) => !a.current)) {
+    out.push(actionButton(t("home.remove"), "TrashIcon", t("home.remove_hint"), () => { selecting.set(p.key, new Set()); renderHome(); }));
   }
   return out;
+}
+
+// ---------- pinning ----------
+
+function pinIndex(p: Platform, a: Acct): number {
+  return (meta.pins[p.key] ?? []).indexOf(a.id);
+}
+
+/// Accounts in display order: pinned first (in pin order), then the rest.
+function ordered(p: Platform): Acct[] {
+  const rank = (a: Acct) => { const i = pinIndex(p, a); return i < 0 ? Infinity : i; };
+  return [...(lastAccts.get(p.key) ?? [])].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+}
+
+async function togglePin(p: Platform, a: Acct) {
+  // Rebuilt from accounts that still exist, so removed ones never hold a slot.
+  const pinned = ordered(p).filter((x) => pinIndex(p, x) >= 0).map((x) => x.id);
+  const ids = pinned.includes(a.id) ? pinned.filter((id) => id !== a.id) : [...pinned, a.id];
+  try {
+    meta = await invoke<Meta>("set_pins", { platform: p.key, ids });
+    setStatus("");
+    renderHome();
+  } catch (e) {
+    setStatus(String(e), "error");
+  }
 }
 
 function renderChips(p: Platform, accts: Acct[]) {
@@ -395,12 +428,16 @@ function renderChips(p: Platform, accts: Acct[]) {
     empty.className = "empty";
     empty.textContent = t("home.empty", { platform: p.name });
     chipsHost.appendChild(empty);
-    for (const b of actionButtons(p)) chipsHost.appendChild(b);
+    chipsHost.append(...actionButtons(p, accts));
     return;
   }
 
+  const picked = selecting.get(p.key);
+  chipsHost.classList.toggle("selecting", !!picked);
   accts.forEach((a) => {
-    const chip = document.createElement("div");
+    // A label in selection mode, so the whole chip toggles its checkbox.
+    const chip = document.createElement(picked ? "label" : "div");
+    chip.dataset.id = a.id;
     chip.className = "chip" + (a.current ? " current" : "");
     chip.title = t(a.current ? "home.active_session" : "home.click_to_switch");
 
@@ -417,48 +454,74 @@ function renderChips(p: Platform, accts: Acct[]) {
     bot.className = "bot";
     bot.textContent = a.current ? t("home.active_now") : a.sub;
     metaEl.append(top, bot);
+
+    if (picked) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.disabled = a.current;
+      box.checked = picked.has(a.id);
+      box.addEventListener("change", () => {
+        if (box.checked) picked.add(a.id); else picked.delete(a.id);
+        const del = chipsHost.querySelector<HTMLButtonElement>(".section-add.danger")!;
+        del.disabled = !picked.size;
+        del.lastChild!.textContent = t("home.remove_selected", { count: picked.size });
+      });
+      chip.title = a.current ? t("home.remove_current") : "";
+      ava.replaceChildren(box); // same footprint as the avatar: nothing moves
+    }
     chip.append(ava, metaEl);
 
-    if (!a.current) {
-      const rm = document.createElement("span");
-      rm.className = "remove";
-      rm.textContent = "✕";
-      rm.title = t("home.forget_hint");
-      rm.addEventListener("click", (e) => { e.stopPropagation(); void removeAccount(p, a); });
-      chip.appendChild(rm);
-      chip.addEventListener("click", () => void switchTo(p, a));
-    }
+    const pinned = pinIndex(p, a) >= 0;
+    const pin = document.createElement("button");
+    pin.className = "pin" + (pinned ? " on" : "");
+    pin.title = t(pinned ? "home.unpin" : "home.pin");
+    pin.setAttribute("aria-label", pin.title);
+    pin.setAttribute("aria-pressed", String(pinned));
+    const pinIcon = document.createElement("img");
+    pinIcon.className = "ico";
+    pinIcon.src = icon(pinned ? "PinStateOn" : "PinStateOff");
+    pin.appendChild(pinIcon);
+    pin.addEventListener("click", (e) => { e.stopPropagation(); void togglePin(p, a); });
+    chip.appendChild(pin);
+
+    if (!a.current && !picked) chip.addEventListener("click", () => void switchTo(p, a));
     chipsHost.appendChild(chip);
   });
-  for (const b of actionButtons(p)) chipsHost.appendChild(b);
+  chipsHost.append(...actionButtons(p, accts));
+}
+
+/// Render every platform's chips from the last loaded accounts.
+function renderHome() {
+  numbered = PLATFORMS.flatMap((p) => ordered(p).filter((a) => !a.current).map((a) => ({ p, a })));
+  // Pinned accounts get the first quick-switch digits.
+  numbered.sort((x, y) => Number(pinIndex(y.p, y.a) >= 0) - Number(pinIndex(x.p, x.a) >= 0));
+  numbered = numbered.slice(0, 9);
+  for (const p of PLATFORMS) renderChips(p, ordered(p));
+  numbered.forEach(({ p, a }, i) => {
+    const chip = ([...$(`chips-${p.key}`).children] as HTMLElement[]).find((c) => c.dataset.id === a.id);
+    const key = document.createElement("span");
+    key.className = "key";
+    key.textContent = String(i + 1);
+    chip?.appendChild(key);
+  });
 }
 
 async function refreshAll() {
-  numbered = [];
-  lastAccts.clear();
   const results = await Promise.all(
     PLATFORMS.map(async (p) => ({ p, accts: await loadPlatform(p).catch(() => [] as Acct[]) }))
   );
   refreshStateful();
   for (const { p, accts } of results) {
     lastAccts.set(p.key, accts);
-    for (const a of accts) if (!a.current) numbered.push({ p, a });
+    const picked = selecting.get(p.key);
+    if (!picked) continue;
+    for (const id of picked) if (!accts.some((a) => a.id === id && !a.current)) picked.delete(id);
+    if (!accts.some((a) => !a.current)) selecting.delete(p.key);
   }
-  numbered = numbered.slice(0, 9);
-  document.querySelectorAll(".chip .key").forEach((el) => el.remove());
-  for (let i = 0; i < numbered.length; i++) {
-    const { p } = numbered[i];
-    const chip = $(`chips-${p.key}`).querySelector<HTMLElement>(".chip:not(.current):not([data-badged])");
-    if (chip) {
-      chip.dataset.badged = "1";
-      const key = document.createElement("span");
-      key.className = "key";
-      key.textContent = String(i + 1);
-      chip.appendChild(key);
-    }
-  }
+  renderHome();
   if ($("view-manage").classList.contains("active")) renderManage();
-  setStatus("");
+  // Clear "Loading…"/"Refreshing…", but keep a result or error readable.
+  if ($("status").classList.contains("busy")) setStatus("");
 }
 
 // ---------- switch ----------
@@ -502,17 +565,66 @@ async function step(text: string, pct: number) {
   ($("ov-fill") as HTMLElement).style.width = pct + "%";
 }
 
-async function removeAccount(p: Platform, a: Acct) {
-  if (busy) return;
-  if (!confirm(t("remove.confirm", { name: dispName(p, a), platform: p.name }))) return;
+async function removeSelected(p: Platform) {
+  const picked = selecting.get(p.key);
+  const accts = ordered(p).filter((a) => picked?.has(a.id));
+  if (busy || !accts.length) return;
+  const names = accts.map((a) => dispName(p, a));
+  const one = accts.length === 1;
+  const ok = await confirmDialog(
+    one ? t("remove.title_one", { name: names[0] }) : t("remove.title_many", { count: accts.length }),
+    t("remove.text", { platform: p.name }),
+    t("remove.action"),
+    one ? [] : names,
+  );
+  if (!ok) return;
+  busy = true;
   try {
-    const payload: any = p.key === "steam" ? { steamId64: a.id } : { uid: a.id };
-    await invoke(p.removeCmd, payload);
-    setStatus(t("remove.done", { name: dispName(p, a) }));
-    await refreshAll();
+    for (const a of accts) await invoke(p.removeCmd, p.key === "steam" ? { steamId64: a.id } : { uid: a.id });
+    setStatus(one ? t("remove.done", { name: names[0] }) : t("remove.done_many", { count: accts.length }));
   } catch (e) {
     setStatus(t("remove.failed", { error: e }), "error");
+  } finally {
+    busy = false;
   }
+  selecting.delete(p.key);
+  await refreshAll();
+}
+
+// ---------- confirm dialog ----------
+
+let onModalClose: (() => void) | null = null;
+
+/// In-app replacement for `confirm()`. Closing it any other way means "no".
+function confirmDialog(title: string, text: string, action: string, items: string[] = []): Promise<boolean> {
+  return new Promise((resolve) => {
+    $("modal-title").textContent = title;
+    const p = document.createElement("p");
+    p.className = "confirm-text";
+    p.textContent = text;
+    const list = document.createElement("ul");
+    list.className = "confirm-list";
+    for (const i of items) {
+      const li = document.createElement("li");
+      li.textContent = i;
+      list.appendChild(li);
+    }
+    const row = document.createElement("div");
+    row.className = "modal-row confirm-row";
+    const no = document.createElement("button");
+    no.className = "btn";
+    no.textContent = t("common.cancel");
+    no.addEventListener("click", closeAddModal);
+    const yes = document.createElement("button");
+    yes.className = "btn danger";
+    yes.textContent = action;
+    yes.addEventListener("click", () => { resolve(true); closeAddModal(); });
+    row.append(no, yes);
+    $("modal-body").replaceChildren(...(items.length ? [list] : []), p, row);
+    onModalClose = () => resolve(false); // no-op once resolved
+    $("modal").classList.add("show");
+    no.focus();
+  });
 }
 
 // ---------- add modal: capture (Epic) or signout (Steam) ----------
@@ -605,6 +717,8 @@ function openAddModal(p: Platform) {
 
 function closeAddModal() {
   $("modal").classList.remove("show");
+  onModalClose?.();
+  onModalClose = null;
 }
 
 // ---------- manage (rename) ----------
@@ -800,7 +914,7 @@ async function renderSettings(reuseInfo = false) {
   wipeBtn.style.color = "var(--danger)";
   wipeBtn.textContent = t("data.wipe");
   wipeBtn.addEventListener("click", async () => {
-    if (!confirm(t("data.wipe_confirm"))) return;
+    if (!(await confirmDialog(t("data.wipe_title"), t("data.wipe_text"), t("data.wipe")))) return;
     try {
       await invoke("wipe_all_sessions");
       setStatus(t("data.wiped"));
@@ -1022,6 +1136,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (e.target instanceof HTMLInputElement) { (e.target as HTMLInputElement).blur(); return; }
     }
 
+    if ($("modal").classList.contains("show")) return;
+
     // Configurable hide-to-tray key (ignored while typing in a field).
     if (!inField && eventMatchesCombo(e, settings.keybinds.hide_window)) {
       e.preventDefault();
@@ -1030,7 +1146,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
 
     // Configurable quick-switch digit row.
-    if (!inField) {
+    if (!inField && !selecting.size) {
       const base = parseInt(settings.keybinds.quick_switch, 10);
       if (!isNaN(base) && !e.ctrlKey && !e.altKey && !e.metaKey && e.key >= String(base) && e.key <= "9") {
         const idx = Number(e.key) - base;
