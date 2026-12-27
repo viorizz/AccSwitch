@@ -1,9 +1,10 @@
 //! Epic Games account switching, built on the generic account-block engine.
 //!
-//! Session state (from Platforms.json):
-//!   - file:  `%LocalAppData%\EpicGamesLauncher\Saved\Config\WindowsEditor\GameUserSettings.ini`
-//!   - reg:   `HKCU\Software\Epic Games\Unreal Engine\Identifiers:AccountId`
-//! The `AccountId` registry value is the platform's unique id (REGKEY method).
+//! Targets the per-user launcher ("eglv2", late 2026). Its session is:
+//!   - `auth\auth.json`: account info, plus the DPAPI-sealed refresh token when
+//!     that is too big for Credential Manager
+//!   - `auth\access-token-prod.dpapi`: cached access token and account id
+//!   - Credential Manager entry [`CRED_TARGET`]: the refresh token otherwise
 //! Switching = snapshot the current block, clear, restore the target's block.
 
 use std::path::PathBuf;
@@ -14,24 +15,13 @@ use crate::switcher::{self, EngineError};
 
 const KEY: &str = "epic";
 const KILL: &[&str] = &["EpicGamesLauncher.exe"];
-const REG_IDENTIFIERS: &str = "Software\\Epic Games\\Unreal Engine\\Identifiers";
-const REG_VALUE_ACCOUNTID: &str = "AccountId";
-
-fn exe_candidates() -> Vec<String> {
-    vec![
-        r"%ProgramFiles(x86)%\Epic Games\Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe".into(),
-        r"%ProgramFiles%\Epic Games\Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe".into(),
-    ]
-}
+const EXE: &str = r"%LocalAppData%\Epic Games\Launcher\EpicGamesLauncher.exe";
+const AUTH_JSON: &str = r"%LocalAppData%\com.epicgames.eglv2\auth\auth.json";
+const ACCESS_TOKEN: &str = r"%LocalAppData%\com.epicgames.eglv2\auth\access-token-prod.dpapi";
+const CRED_TARGET: &str = "credentials.com.epicgames.eglv2.prod";
 
 fn exe_path() -> Option<PathBuf> {
-    for c in exe_candidates() {
-        let p = switcher::expand_env(&c);
-        if PathBuf::from(&p).is_file() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    None
+    Some(PathBuf::from(switcher::expand_env(EXE))).filter(|p| p.is_file())
 }
 
 fn spec(exe: &str) -> Spec {
@@ -41,32 +31,33 @@ fn spec(exe: &str) -> Spec {
         exe: exe.to_string(),
         launch_args: vec![],
         login_items: vec![
-            LoginItem::Path {
-                live: r"%LocalAppData%\EpicGamesLauncher\Saved\Config\WindowsEditor\GameUserSettings.ini".into(),
-                cache_rel: "GameUserSettings.ini".into(),
-                required: true,
-            },
-            LoginItem::Reg {
-                key_path: REG_IDENTIFIERS.into(),
-                value: REG_VALUE_ACCOUNTID.into(),
-                cache_key: REG_VALUE_ACCOUNTID.into(),
-                required: true,
+            LoginItem::Path { live: AUTH_JSON.into(), cache_rel: "auth.json".into(), required: true },
+            LoginItem::Path { live: ACCESS_TOKEN.into(), cache_rel: "access-token-prod.dpapi".into(), required: true },
+            LoginItem::Cred {
+                target: CRED_TARGET.into(),
+                user: "credentials".into(),
+                cache_rel: "refresh-token.dpapi".into(),
             },
         ],
-        // `add_new` wipes the saved-login file so the launcher shows a fresh
-        // sign-in; switching overwrites it from cache during restore instead.
-        clear_live: vec![
-            r"%LocalAppData%\EpicGamesLauncher\Saved\Config\WindowsEditor\GameUserSettings.ini".into(),
-        ],
+        clear_live: vec![AUTH_JSON.into(), ACCESS_TOKEN.into()],
     }
 }
 
-/// Resolve the current live `AccountId`, or empty if not signed in / not installed.
+/// Account id of the live session, or empty if not signed in / not installed.
 fn current_uid() -> String {
-    switcher::read_hkcu_string(REG_IDENTIFIERS, REG_VALUE_ACCOUNTID)
-        .unwrap_or_default()
-        .trim()
-        .to_string()
+    let read = || -> Option<String> {
+        let sealed = std::fs::read(switcher::expand_env(ACCESS_TOKEN)).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&switcher::dpapi(&sealed, false).ok()?).ok()?;
+        Some(v["account_id"].as_str()?.to_string())
+    };
+    read().unwrap_or_default()
+}
+
+/// Epic display name of the live session.
+fn current_display_name() -> Option<String> {
+    let v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(switcher::expand_env(AUTH_JSON)).ok()?).ok()?;
+    Some(v["prod"]["account_info"]["display_name"].as_str()?.to_string())
 }
 
 pub fn installed() -> bool {
@@ -105,7 +96,7 @@ pub fn save_current(name: &str) -> Result<Account, EngineError> {
     let uid = account_block::save_current(&s, name, || {
         let u = current_uid();
         if u.is_empty() {
-            return Err(EngineError::NotFound("Epic AccountId".into()));
+            return Err(EngineError::NotFound("signed-in Epic account".into()));
         }
         Ok(u)
     })?;
@@ -125,6 +116,12 @@ pub fn switch(uid: &str, relaunch: bool) -> Result<(), EngineError> {
         .to_string_lossy()
         .into_owned();
     let s = spec(&exe);
+    // Switching wipes the live session, so save an account we haven't seen yet.
+    if let Some((cur, name)) = current_snapshot() {
+        if cur != uid && !account_block::read_ids(KEY).contains_key(&cur) {
+            account_block::save_current(&s, &name, || Ok(cur.clone()))?;
+        }
+    }
     account_block::switch(&s, uid, relaunch, || Ok(current_uid()))
 }
 
@@ -136,11 +133,9 @@ pub fn remove(uid: &str) -> Result<(), EngineError> {
 }
 
 /// Wipe the live Epic session and relaunch the launcher so the user can sign
-/// into a new account themselves. If the current account was saved before, its
-/// session is re-snapshotted first so signing out never loses it (Epic stores
-/// no display name on disk, so an unknown-but-signed-in account can't be
-/// auto-named and still requires an explicit save). Follow up with
-/// [`save_current`] to capture the new login.
+/// into a new account themselves. The current session is snapshotted first so
+/// signing out never loses it. Follow up with [`save_current`] to capture the
+/// new login.
 pub fn add_new(relaunch: bool) -> Result<(), EngineError> {
     let exe = exe_path()
         .ok_or_else(|| EngineError::NotFound("Epic install".into()))?
@@ -149,12 +144,36 @@ pub fn add_new(relaunch: bool) -> Result<(), EngineError> {
     account_block::add_new(&spec(&exe), relaunch, current_snapshot)
 }
 
-/// `(uid, display_name)` for the live session if it already has a saved name.
+/// `(uid, name)` for the live session: its saved name, else its Epic display
+/// name, else (unknown or already taken) its id.
 fn current_snapshot() -> Option<(String, String)> {
     let uid = current_uid();
     if uid.is_empty() {
         return None;
     }
-    let name = account_block::read_ids(KEY).get(&uid).cloned()?;
+    let name = account_block::read_ids(KEY)
+        .get(&uid)
+        .cloned()
+        .or_else(current_display_name)
+        .filter(|n| !account_block::name_taken(KEY, &uid, n))
+        .unwrap_or_else(|| uid.clone());
     Some((uid, name))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Read-only check against the real launcher on this machine:
+    /// `cargo test -- --ignored epic`
+    #[test]
+    #[ignore = "needs a signed-in Epic launcher"]
+    fn reads_live_session() {
+        assert!(super::installed());
+        assert_eq!(super::current_uid().len(), 32);
+        assert!(super::current_display_name().is_some());
+        assert!(super::list_accounts().unwrap().iter().filter(|a| a.current).count() <= 1);
+        // The refresh token must be somewhere we snapshot.
+        let auth = std::fs::read_to_string(super::switcher::expand_env(super::AUTH_JSON)).unwrap();
+        let cred = super::switcher::read_credential(super::CRED_TARGET).unwrap();
+        assert!(cred.is_some() || auth.contains("refresh_token"));
+    }
 }

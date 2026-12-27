@@ -37,7 +37,7 @@ repo behind a `discord` build flag, in case that ever changes.)
 ## Features
 
 - **Steam** — rewrites `loginusers.vdf` + the `AutoLoginUser` registry value, then relaunches.
-- **Epic Games** — swaps `GameUserSettings.ini` + the `AccountId` registry value.
+- **Epic Games** — swaps the new launcher's `auth` files + its Credential Manager entry.
 - Per-platform account chips, **1–9 quick-switch** keys, custom dark UI with your own icons.
 - Lives in the **tray**; **Ctrl+Space** surfaces the panel; close/Esc hide to tray.
 - **Sign out & open** flow to add new accounts easily — your current session is snapshotted
@@ -46,9 +46,10 @@ repo behind a `discord` build flag, in case that ever changes.)
 
 ## Privacy
 
-AccSwitch only ever moves files and registry values that Steam, Epic, and Discord created
+AccSwitch only ever moves files, registry values and credentials that Steam, Epic, and Discord created
 themselves. It never touches login forms, passwords, 2FA codes, or auth tokens beyond
-copying the client's cached session bytes verbatim. Everything stays local — no cloud sync,
+copying the client's cached session bytes verbatim and reading which account they belong
+to. Credential Manager entries are DPAPI-encrypted when saved. Everything stays local — no cloud sync,
 no telemetry (the telemetry seam exists but is disabled by default).
 
 ## Build

@@ -5,7 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_NOT_FOUND, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Security::Credentials::{
+    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_ENTERPRISE,
+    CRED_TYPE_GENERIC,
+};
+use windows_sys::Win32::Security::Cryptography::{
+    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
     TH32CS_SNAPPROCESS,
@@ -174,38 +181,6 @@ pub fn write_hkcu_dword(path: &str, value: &str, data: u32) -> Result<()> {
     Ok(())
 }
 
-/// Read a string value from HKCU, if present.
-pub fn read_hkcu_string(path: &str, value: &str) -> Result<String> {
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let key = hkcu.open_subkey(path)?;
-    let v: String = key.get_value(value)?;
-    Ok(v)
-}
-
-/// Read a registry value from HKCU as a string, trying REG_SZ then DWORD.
-/// Returns `(textual_value, is_dword)`.
-pub fn read_hkcu_value(path: &str, value: &str) -> Result<(String, bool)> {
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let key = hkcu.open_subkey(path)?;
-    if let Ok(s) = key.get_value::<String, _>(value) {
-        return Ok((s, false));
-    }
-    if let Ok(d) = key.get_value::<u32, _>(value) {
-        return Ok((d.to_string(), true));
-    }
-    Err(EngineError::NotFound(format!("HKCU\\{}:{}", path, value)))
-}
-
-/// Write a registry value under HKCU, choosing REG_SZ or REG_DWORD by `dword`.
-pub fn write_hkcu_value(path: &str, value: &str, data: &str, dword: bool) -> Result<()> {
-    if dword {
-        let n: u32 = data.parse::<u32>().unwrap_or(0);
-        write_hkcu_dword(path, value, n)
-    } else {
-        write_hkcu_string(path, value, data)
-    }
-}
-
 /// Delete a value under HKCU\`path`, if present. No error if it's missing.
 pub fn delete_hkcu_value(path: &str, value: &str) -> Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -213,6 +188,84 @@ pub fn delete_hkcu_value(path: &str, value: &str) -> Result<()> {
         let _ = key.delete_value(value);
     }
     Ok(())
+}
+
+// ---------- credentials ----------
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Last Win32 error, or `None` if it just means "no such credential".
+fn cred_error() -> Option<EngineError> {
+    let e = std::io::Error::last_os_error();
+    (e.raw_os_error() != Some(ERROR_NOT_FOUND as i32)).then_some(EngineError::Io(e))
+}
+
+/// Read a generic Credential Manager entry; `None` if it doesn't exist.
+pub fn read_credential(target: &str) -> Result<Option<Vec<u8>>> {
+    let target = wide(target);
+    let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
+    unsafe {
+        if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 {
+            return cred_error().map_or(Ok(None), Err);
+        }
+        let c = &*cred;
+        let blob = if c.CredentialBlobSize == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()
+        };
+        CredFree(cred as *const _);
+        Ok(Some(blob))
+    }
+}
+
+/// Create or replace a generic Credential Manager entry.
+pub fn write_credential(target: &str, user: &str, blob: &[u8]) -> Result<()> {
+    let (mut target, mut user) = (wide(target), wide(user));
+    unsafe {
+        let mut c: CREDENTIALW = std::mem::zeroed();
+        c.Type = CRED_TYPE_GENERIC;
+        c.TargetName = target.as_mut_ptr();
+        c.UserName = user.as_mut_ptr();
+        c.CredentialBlobSize = blob.len() as u32;
+        c.CredentialBlob = blob.as_ptr() as *mut u8;
+        c.Persist = CRED_PERSIST_ENTERPRISE;
+        if CredWriteW(&c, 0) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
+/// Delete a generic Credential Manager entry. No error if it's missing.
+pub fn delete_credential(target: &str) -> Result<()> {
+    let target = wide(target);
+    if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+        return cred_error().map_or(Ok(()), Err);
+    }
+    Ok(())
+}
+
+/// Encrypt (`protect`) or decrypt bytes with the current user's DPAPI key.
+pub fn dpapi(data: &[u8], protect: bool) -> Result<Vec<u8>> {
+    use std::ptr::null;
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    unsafe {
+        let ok = if protect {
+            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, std::ptr::null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData as _);
+        Ok(v)
+    }
 }
 
 // ---------- path expansion ----------

@@ -1,21 +1,19 @@
 //! Generic account-block engine for the "freeze / swap / unfreeze" platforms
 //! (Epic, Discord). Each platform owns a [`Spec`] describing its session files
-//! and registry values; this module snapshots that block into a per-account
+//! and Credential Manager entries; this module snapshots that block into a per-account
 //! cache and restores it to switch accounts.
 //!
 //! Storage layout under `%AppData%\AccSwitch\platforms\<key>\`:
 //!   - `ids.json`  → `{ "<uniqueId>": "<displayName>" }`
-//!   - `<safeName>/`  → copied login files + `reg.json`
+//!   - `<safeName>/`  → copied login files (credentials DPAPI-encrypted)
 //!
-//! No credentials are interpreted: files and registry cells are copied verbatim
+//! No credentials are interpreted: files and credential blobs are copied verbatim
 //! and only ever written back to the same platform's own locations.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
 
 use crate::state;
 use crate::switcher::{self, expand_env, has_glob, EngineError};
@@ -25,8 +23,9 @@ use crate::switcher::{self, expand_env, has_glob, EngineError};
 pub enum LoginItem {
     /// A file, directory, or glob of files copied to/from `cache_rel`.
     Path { live: String, cache_rel: String, required: bool },
-    /// An `HKCU` registry value persisted in `reg.json` under `cache_key`.
-    Reg { key_path: String, value: String, cache_key: String, required: bool },
+    /// A generic Windows Credential Manager entry, stored DPAPI-encrypted at
+    /// `cache_rel`. Always optional: its absence is itself part of the session.
+    Cred { target: String, user: String, cache_rel: String },
 }
 
 /// A platform's switcher definition.
@@ -38,15 +37,6 @@ pub struct Spec {
     pub login_items: Vec<LoginItem>,
     /// Live paths/globs to wipe before restoring (Discord's "SAME_AS_LOGIN_FILES").
     pub clear_live: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct RegDump(BTreeMap<String, RegEntry>);
-
-#[derive(Serialize, Deserialize)]
-struct RegEntry {
-    value: String,
-    dword: bool,
 }
 
 // ---------- storage paths ----------
@@ -86,10 +76,16 @@ fn sanitize_name(name: &str) -> String {
             _ => out.push(c),
         }
     }
-    if out.is_empty() {
-        out.push('_');
-    }
-    out
+    // Windows drops trailing dots/spaces itself; doing it here keeps names
+    // comparable and stops ".." from escaping the platform dir.
+    let out = out.trim_end_matches(['.', ' ']);
+    if out.is_empty() { "_".into() } else { out.to_string() }
+}
+
+/// True if `name` maps to the snapshot folder of a different account.
+pub fn name_taken(key: &str, uid: &str, name: &str) -> bool {
+    let dir = sanitize_name(name).to_lowercase();
+    read_ids(key).iter().any(|(u, n)| u != uid && sanitize_name(n).to_lowercase() == dir)
 }
 
 // ---------- file helpers ----------
@@ -148,11 +144,12 @@ where
     switcher::wait_until_none(spec.kill_names, Duration::from_secs(15));
 
     let uid = resolve_uid()?;
+    if name_taken(spec.key, &uid, account_name) {
+        return Err(EngineError::Other(format!("\"{}\" is already used by another account", account_name)));
+    }
     let dest = cache_root(spec.key, account_name);
     rm_rf(&dest);
     fs::create_dir_all(&dest)?;
-
-    let mut reg_dump = RegDump::default();
 
     for item in &spec.login_items {
         match item {
@@ -200,21 +197,12 @@ where
                     }
                 }
             }
-            LoginItem::Reg { key_path, value, cache_key, required } => {
-                match switcher::read_hkcu_value(key_path, value) {
-                    Ok((val, dword)) => {
-                        reg_dump.0.insert(cache_key.clone(), RegEntry { value: val, dword });
-                    }
-                    Err(e) if *required => return Err(e),
-                    Err(_) => {}
+            LoginItem::Cred { target, cache_rel, .. } => {
+                if let Some(blob) = switcher::read_credential(target)? {
+                    fs::write(dest.join(cache_rel), switcher::dpapi(&blob, true)?)?;
                 }
             }
         }
-    }
-
-    if !reg_dump.0.is_empty() {
-        let json = serde_json::to_vec_pretty(&reg_dump).expect("reg serialize");
-        fs::write(dest.join("reg.json"), json)?;
     }
 
     let mut ids = read_ids(spec.key);
@@ -226,16 +214,31 @@ where
 
 // ---------- restore (login) ----------
 
+/// Fail unless every required file is in the snapshot. Called before anything
+/// live is touched, so an unusable snapshot can't sign the user out.
+fn check_snapshot(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
+    let src = cache_root(spec.key, account_name);
+    let ok = src.is_dir()
+        && spec.login_items.iter().all(|i| match i {
+            LoginItem::Path { cache_rel, required: true, .. } => {
+                src.join(cache_rel.trim_end_matches(['/', '\\'])).exists()
+            }
+            _ => true,
+        });
+    if ok {
+        return Ok(());
+    }
+    Err(EngineError::Other(format!(
+        "the saved session for \"{}\" is missing or outdated. Sign into it once and save it again",
+        account_name
+    )))
+}
+
 fn restore(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
     let src = cache_root(spec.key, account_name);
     if !src.is_dir() {
         return Err(EngineError::NotFound(format!("account cache: {}", src.display())));
     }
-
-    let reg_dump: RegDump = match fs::read(src.join("reg.json")) {
-        Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
-        Err(_) => RegDump::default(),
-    };
 
     for item in &spec.login_items {
         match item {
@@ -276,13 +279,11 @@ fn restore(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
                     }
                 }
             }
-            LoginItem::Reg { key_path, value, cache_key, required } => {
-                if let Some(entry) = reg_dump.0.get(cache_key) {
-                    switcher::write_hkcu_value(key_path, value, &entry.value, entry.dword)?;
-                } else if *required {
-                    return Err(EngineError::NotFound(format!("reg entry {}", cache_key)));
-                }
-            }
+            LoginItem::Cred { target, user, cache_rel } => match fs::read(src.join(cache_rel)) {
+                Ok(b) => switcher::write_credential(target, user, &switcher::dpapi(&b, false)?)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => switcher::delete_credential(target)?,
+                Err(e) => return Err(EngineError::Io(e)),
+            },
         }
     }
     Ok(())
@@ -290,7 +291,7 @@ fn restore(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
 
 // ---------- clear ----------
 
-/// Delete the live session paths (files/dirs/globs) listed in `spec.clear_live`.
+/// Delete the live session: `spec.clear_live` paths plus any credentials.
 pub fn clear_session(spec: &Spec) -> Result<(), EngineError> {
     for p in &spec.clear_live {
         let expanded = expand_env(p);
@@ -300,6 +301,11 @@ pub fn clear_session(spec: &Spec) -> Result<(), EngineError> {
             }
         } else {
             rm_rf(Path::new(&expanded));
+        }
+    }
+    for item in &spec.login_items {
+        if let LoginItem::Cred { target, .. } = item {
+            switcher::delete_credential(target)?;
         }
     }
     Ok(())
@@ -319,13 +325,19 @@ where
         }
     }
 
+    let ids = read_ids(spec.key);
+    let target_name = ids
+        .get(target_uid)
+        .cloned()
+        .ok_or_else(|| EngineError::NotFound(format!("account id: {}", target_uid)))?;
+    check_snapshot(spec, &target_name)?;
+
     switcher::kill_by_names(spec.kill_names)?;
     switcher::wait_until_none(spec.kill_names, Duration::from_secs(15));
 
     // Freeze the outgoing session under its name, if known.
     if let Some(c) = cur.as_deref() {
         if !c.is_empty() {
-            let ids = read_ids(spec.key);
             if let Some(prev_name) = ids.get(c) {
                 save_current(spec, prev_name, resolve_uid)?;
             }
@@ -335,11 +347,6 @@ where
     // Wipe the live session, then restore the target account's block.
     clear_session(spec)?;
 
-    let ids = read_ids(spec.key);
-    let target_name = ids
-        .get(target_uid)
-        .cloned()
-        .ok_or_else(|| EngineError::NotFound(format!("account id: {}", target_uid)))?;
     restore(spec, &target_name)?;
 
     if relaunch {
@@ -383,4 +390,60 @@ where
         switcher::launch_with_args(&spec.exe, &spec.launch_args)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs against a throwaway %AppData% and a throwaway credential.
+    #[test]
+    fn switch_round_trip() {
+        let root = std::env::temp_dir().join(format!("accswitch-test-{}", std::process::id()));
+        std::env::set_var("AppData", root.join("appdata"));
+        let live = root.join("auth.json");
+        let target = format!("accswitch-test-{}", std::process::id());
+        fs::create_dir_all(&root).unwrap();
+        let path = live.to_string_lossy().into_owned();
+        let spec = Spec {
+            key: "test",
+            kill_names: &[],
+            exe: String::new(),
+            launch_args: vec![],
+            login_items: vec![
+                LoginItem::Path { live: path.clone(), cache_rel: "auth.json".into(), required: true },
+                LoginItem::Cred { target: target.clone(), user: "u".into(), cache_rel: "cred".into() },
+            ],
+            clear_live: vec![path],
+        };
+        let uid = || Ok(fs::read_to_string(&live)?);
+
+        // A keeps its token in Credential Manager, B does not.
+        fs::write(&live, "A").unwrap();
+        switcher::write_credential(&target, "u", b"secret-a").unwrap();
+        save_current(&spec, "Same.", uid).unwrap();
+        let cached = fs::read(cache_root("test", "Same.").join("cred")).unwrap();
+        assert!(!cached.windows(8).any(|w| w == b"secret-a"), "token stored in plaintext");
+
+        fs::write(&live, "B").unwrap();
+        switcher::delete_credential(&target).unwrap();
+        assert!(save_current(&spec, "same", uid).is_err(), "must not overwrite A's snapshot");
+        save_current(&spec, "b", uid).unwrap();
+
+        switch(&spec, "A", false, uid).unwrap();
+        assert_eq!(fs::read_to_string(&live).unwrap(), "A");
+        assert_eq!(switcher::read_credential(&target).unwrap().unwrap(), b"secret-a");
+
+        switch(&spec, "B", false, uid).unwrap();
+        assert_eq!(fs::read_to_string(&live).unwrap(), "B");
+        assert!(switcher::read_credential(&target).unwrap().is_none(), "A's token leaked into B");
+
+        // An outdated snapshot must leave the live session alone.
+        fs::remove_file(cache_root("test", "Same.").join("auth.json")).unwrap();
+        assert!(switch(&spec, "A", false, uid).is_err());
+        assert_eq!(fs::read_to_string(&live).unwrap(), "B");
+
+        assert_eq!(sanitize_name(".."), "_");
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
