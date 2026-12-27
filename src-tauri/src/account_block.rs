@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::i18n::t;
 use crate::state;
 use crate::switcher::{self, expand_env, has_glob, EngineError};
 
@@ -145,7 +146,7 @@ where
 
     let uid = resolve_uid()?;
     if name_taken(spec.key, &uid, account_name) {
-        return Err(EngineError::Other(format!("\"{}\" is already used by another account", account_name)));
+        return Err(EngineError::Other(t("error.name_taken", &[("name", account_name)])));
     }
     let dest = cache_root(spec.key, account_name);
     rm_rf(&dest);
@@ -228,16 +229,13 @@ fn check_snapshot(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
     if ok {
         return Ok(());
     }
-    Err(EngineError::Other(format!(
-        "the saved session for \"{}\" is missing or outdated. Sign into it once and save it again",
-        account_name
-    )))
+    Err(EngineError::Other(t("error.snapshot_outdated", &[("name", account_name)])))
 }
 
 fn restore(spec: &Spec, account_name: &str) -> Result<(), EngineError> {
     let src = cache_root(spec.key, account_name);
     if !src.is_dir() {
-        return Err(EngineError::NotFound(format!("account cache: {}", src.display())));
+        return Err(EngineError::NotFound(t("error.saved_session", &[("path", &src.to_string_lossy())])));
     }
 
     for item in &spec.login_items {
@@ -329,7 +327,7 @@ where
     let target_name = ids
         .get(target_uid)
         .cloned()
-        .ok_or_else(|| EngineError::NotFound(format!("account id: {}", target_uid)))?;
+        .ok_or_else(|| EngineError::NotFound(t("error.account_id", &[("id", target_uid)])))?;
     check_snapshot(spec, &target_name)?;
 
     switcher::kill_by_names(spec.kill_names)?;

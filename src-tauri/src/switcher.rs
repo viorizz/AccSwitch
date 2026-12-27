@@ -22,11 +22,13 @@ use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCE
 use winreg::enums::*;
 use winreg::RegKey;
 
+use crate::i18n::t;
+
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
-    #[error("io error: {0}")]
+    #[error("{}", t("error.io", &[("error", &.0.to_string())]))]
     Io(#[from] std::io::Error),
-    #[error("not found: {0}")]
+    #[error("{}", t("error.not_found", &[("what", .0)]))]
     NotFound(String),
     #[error("{0}")]
     Other(String),
@@ -46,7 +48,7 @@ pub fn kill_by_names(names: &[&str]) -> Result<usize> {
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return Err(EngineError::Other("CreateToolhelp32Snapshot failed".into()));
+            return Err(EngineError::Other(t("error.processes", &[])));
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;

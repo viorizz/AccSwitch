@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use crate::account_block::{self, LoginItem, Spec};
+use crate::i18n::t;
 use crate::platforms::Account;
 use crate::switcher::{self, EngineError};
 
@@ -89,14 +90,14 @@ pub fn list_accounts() -> Result<Vec<Account>, EngineError> {
 /// Snapshot the currently-signed-in Epic account under `name`.
 pub fn save_current(name: &str) -> Result<Account, EngineError> {
     let exe = exe_path()
-        .ok_or_else(|| EngineError::NotFound("Epic install".into()))?
+        .ok_or_else(|| EngineError::NotFound(t("error.install", &[("platform", "Epic Games")])))?
         .to_string_lossy()
         .into_owned();
     let s = spec(&exe);
     let uid = account_block::save_current(&s, name, || {
         let u = current_uid();
         if u.is_empty() {
-            return Err(EngineError::NotFound("signed-in Epic account".into()));
+            return Err(EngineError::NotFound(t("error.epic_session", &[])));
         }
         Ok(u)
     })?;
@@ -112,7 +113,7 @@ pub fn save_current(name: &str) -> Result<Account, EngineError> {
 
 pub fn switch(uid: &str, relaunch: bool) -> Result<(), EngineError> {
     let exe = exe_path()
-        .ok_or_else(|| EngineError::NotFound("Epic install".into()))?
+        .ok_or_else(|| EngineError::NotFound(t("error.install", &[("platform", "Epic Games")])))?
         .to_string_lossy()
         .into_owned();
     let s = spec(&exe);
@@ -138,7 +139,7 @@ pub fn remove(uid: &str) -> Result<(), EngineError> {
 /// new login.
 pub fn add_new(relaunch: bool) -> Result<(), EngineError> {
     let exe = exe_path()
-        .ok_or_else(|| EngineError::NotFound("Epic install".into()))?
+        .ok_or_else(|| EngineError::NotFound(t("error.install", &[("platform", "Epic Games")])))?
         .to_string_lossy()
         .into_owned();
     account_block::add_new(&spec(&exe), relaunch, current_snapshot)

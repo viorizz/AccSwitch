@@ -42,6 +42,8 @@ repo behind a `discord` build flag, in case that ever changes.)
 - Lives in the **tray**; **Ctrl+Space** surfaces the panel; close/Esc hide to tray.
 - **Sign out & open** flow to add new accounts easily — your current session is snapshotted
   first, so signing out never loses an account.
+- **English, French and German** UI. Strings live in `src/locales/*.json`; to add a language,
+  translate a copy of `en.json` and register it in `src/i18n.ts` and `src-tauri/src/i18n.rs`.
 - **Launch on boot**, **in-app updater** with patch notes pulled from GitHub releases.
 
 ## Privacy

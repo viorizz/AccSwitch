@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
+    /// UI language code (`src/locales/<code>.json`); empty until the first
+    /// launch picks the OS language.
+    #[serde(default)]
+    pub language: String,
     /// Relaunch a client after swapping its session files.
     #[serde(default = "default_true")]
     pub relaunch_after_switch: bool,
@@ -93,6 +97,7 @@ impl Default for RemoteControl {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: String::new(),
             relaunch_after_switch: true,
             reopen_minimised: false,
             warn_if_game_running: true,

@@ -38,12 +38,12 @@ pub struct SteamAccount {
 }
 
 fn loginusers_path() -> Result<PathBuf, EngineError> {
-    let root = switcher::steam_install_root().ok_or_else(|| EngineError::NotFound("Steam install".into()))?;
+    let root = switcher::steam_install_root().ok_or_else(|| EngineError::NotFound(crate::i18n::t("error.install", &[("platform", "Steam")])))?;
     Ok(root.join("config").join("loginusers.vdf"))
 }
 
 fn steam_exe() -> Result<PathBuf, EngineError> {
-    let root = switcher::steam_install_root().ok_or_else(|| EngineError::NotFound("Steam install".into()))?;
+    let root = switcher::steam_install_root().ok_or_else(|| EngineError::NotFound(crate::i18n::t("error.install", &[("platform", "Steam")])))?;
     Ok(root.join("steam.exe"))
 }
 
@@ -59,7 +59,7 @@ fn load_users_container() -> Result<Vec<Value>, EngineError> {
         }
     };
     let text = String::from_utf8_lossy(&raw).into_owned();
-    let root = vdf::parse(&text).map_err(|e| EngineError::Other(format!("vdf parse: {e}")))?;
+    let root = vdf::parse(&text).map_err(|e| EngineError::Other(crate::i18n::t("error.steam_file", &[("error", &e.to_string())])))?;
     // Prefer a "users" child; otherwise treat the root itself as the container.
     if let Some(u) = root.get("users") {
         Ok(u.children.clone())

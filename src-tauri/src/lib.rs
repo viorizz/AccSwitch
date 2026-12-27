@@ -1,4 +1,5 @@
 mod account_block;
+mod i18n;
 #[cfg(feature = "discord")]
 mod leveldb_reader;
 mod platforms;
@@ -25,6 +26,8 @@ struct AppState {
     global_shortcut: Mutex<Option<Shortcut>>,
     /// Running loopback control server, if `remote_control.enabled`.
     remote: Mutex<Option<RemoteRuntime>>,
+    /// Tray menu items (show, quit), kept to retitle them on language change.
+    tray_items: Mutex<Option<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)>>,
 }
 
 /// A live control server plus the port it bound to (for status display).
@@ -288,8 +291,15 @@ fn get_settings() -> Settings {
 }
 
 #[tauri::command]
-fn save_settings_cmd(settings: Settings) -> Result<(), String> {
-    state::save_settings(&settings).map_err(err_str)
+fn save_settings_cmd(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+    state::save_settings(&settings).map_err(err_str)?;
+    if let Ok(guard) = app.state::<AppState>().tray_items.lock() {
+        if let Some((show, quit)) = guard.as_ref() {
+            let _ = show.set_text(i18n::t("tray.show", &[]));
+            let _ = quit.set_text(i18n::t("tray.quit", &[]));
+        }
+    }
+    Ok(())
 }
 
 // ---------- Keybinds ----------
@@ -309,14 +319,14 @@ fn set_keybind(app: tauri::AppHandle, key: String, value: String) -> Result<Keyb
         }
         "hide_window" => {
             if v.is_empty() {
-                return Err("Hide key can't be empty.".to_string());
+                return Err(i18n::t("error.hide_key_empty", &[]));
             }
             s.keybinds.hide_window = v;
         }
         "quick_switch" => {
             let d = v.chars().next().unwrap_or('0');
             if !d.is_ascii_digit() || d == '0' {
-                return Err("Quick switch must be a digit 1–9.".to_string());
+                return Err(i18n::t("error.quick_digit", &[]));
             }
             s.keybinds.quick_switch = d.to_string();
         }
@@ -576,7 +586,7 @@ fn register_global(app: &tauri::AppHandle, combo: &str) -> Result<(), String> {
     let tcombo = tauri_combo(trimmed);
     let shortcut: Shortcut = tcombo
         .parse::<Shortcut>()
-        .map_err(|e| format!("Invalid shortcut \"{}\": {}", trimmed, e))?;
+        .map_err(|e| i18n::t("error.shortcut", &[("combo", trimmed), ("error", &e.to_string())]))?;
     app.global_shortcut()
         .on_shortcut(shortcut.clone(), |app, _s, event| {
             if event.state == ShortcutState::Pressed {
@@ -605,9 +615,12 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             // System tray: Show / Quit.
-            let show_i = MenuItem::with_id(app, "show", "Show AccSwitch", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", i18n::t("tray.show", &[]), true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", i18n::t("tray.quit", &[]), true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+            if let Ok(mut g) = app.state::<AppState>().tray_items.lock() {
+                *g = Some((show_i, quit_i));
+            }
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("AccSwitch")

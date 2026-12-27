@@ -12,15 +12,15 @@
       <!-- custom titlebar -->
       <div class="titlebar" data-tauri-drag-region>
         <div class="nav">
-          <button class="nav-mark active" data-view="home" title="Home"><img class="ico" id="ic-home" alt="" /></button>
-          <button class="nav-mark" data-view="manage" title="Manage accounts"><img class="ico" id="ic-manage" alt="" /></button>
-          <button class="nav-mark" data-view="settings" title="Settings"><img class="ico" id="ic-settings" alt="" /></button>
+          <button class="nav-mark active" data-view="home" title="Home" data-i18n-title="nav.home"><img class="ico" id="ic-home" alt="" /></button>
+          <button class="nav-mark" data-view="manage" title="Manage accounts" data-i18n-title="nav.manage"><img class="ico" id="ic-manage" alt="" /></button>
+          <button class="nav-mark" data-view="settings" title="Settings" data-i18n-title="nav.settings"><img class="ico" id="ic-settings" alt="" /></button>
         </div>
         <div class="title-text" id="title-text">AccSwitch</div>
         <div class="win-controls">
-          <button class="win-btn" id="win-pin" title="Always on top"><img class="ico" id="ic-pin" alt="" /></button>
-          <button class="win-btn" id="win-min" title="Minimize"><img class="ico" id="ic-min" alt="" /></button>
-          <button class="win-btn win-close" id="win-close" title="Hide to tray"><img class="ico" id="ic-close" alt="" /></button>
+          <button class="win-btn" id="win-pin" title="Always on top" data-i18n-title="win.pin"><img class="ico" id="ic-pin" alt="" /></button>
+          <button class="win-btn" id="win-min" title="Minimize" data-i18n-title="win.minimize"><img class="ico" id="ic-min" alt="" /></button>
+          <button class="win-btn win-close" id="win-close" title="Hide to tray" data-i18n-title="win.hide"><img class="ico" id="ic-close" alt="" /></button>
         </div>
       </div>
 
@@ -34,8 +34,8 @@
           <!-- MANAGE -->
           <section class="view" id="view-manage">
             <div class="manage-head">
-              <div class="manage-title">Accounts</div>
-              <div class="manage-hint">rename an account to change how it shows everywhere</div>
+              <div class="manage-title" data-i18n="manage.title">Accounts</div>
+              <div class="manage-hint" data-i18n="manage.hint">rename an account to change how it shows everywhere</div>
             </div>
             <div class="manage-list" id="manage-list"></div>
           </section>
@@ -49,10 +49,10 @@
         <div class="status" id="status"></div>
 
         <div class="footer">
-          <span>no passwords stored</span>
+          <span data-i18n="footer.no_passwords">no passwords stored</span>
           <span>·</span>
-          <span>session state only</span>
-          <span class="privacy"><b>local only</b> · no cloud sync</span>
+          <span data-i18n="footer.session_only">session state only</span>
+          <span class="privacy"><b data-i18n="footer.local_only">local only</b> · <span data-i18n="footer.no_cloud">no cloud sync</span></span>
         </div>
       </div>
 
@@ -64,9 +64,9 @@
             <div class="arrow" id="ov-arrow">→</div>
             <div class="ava-lg" id="ov-to">--</div>
           </div>
-          <div class="label" id="ov-label">Switching…</div>
+          <div class="label" id="ov-label"></div>
           <div class="bar"><div class="fill" id="ov-fill"></div></div>
-          <div class="steps" id="ov-steps">Preparing…</div>
+          <div class="steps" id="ov-steps" data-i18n="switch.preparing">Preparing…</div>
         </div>
       </div>
 
@@ -74,7 +74,7 @@
       <div class="modal" id="modal">
         <div class="modal-box">
           <div class="modal-head">
-            <span class="modal-title" id="modal-title">Add an account</span>
+            <span class="modal-title" id="modal-title"></span>
             <span class="modal-close" id="modal-close">✕</span>
           </div>
           <div class="modal-body" id="modal-body"></div>
@@ -84,12 +84,12 @@
       <!-- first-run welcome -->
       <div class="welcome" id="welcome">
         <div class="welcome-box">
-          <div class="welcome-title">Welcome to AccSwitch</div>
-          <div class="welcome-sub">A fast, local account switcher. It snapshots each client's own session files — no passwords are ever stored or sent.</div>
+          <div class="welcome-title" data-i18n="welcome.title">Welcome to AccSwitch</div>
+          <div class="welcome-sub" data-i18n="welcome.text">A fast, local account switcher. It snapshots each client's own session files — no passwords are ever stored or sent.</div>
           <div class="welcome-detect" id="welcome-detect"></div>
           <div class="welcome-row">
-            <span class="welcome-note">No passwords are ever stored or transmitted.</span>
-            <button class="btn primary" id="welcome-continue">Continue</button>
+            <span class="welcome-note" data-i18n="welcome.note">No passwords are ever stored or transmitted.</span>
+            <button class="btn primary" id="welcome-continue" data-i18n="welcome.continue">Continue</button>
           </div>
         </div>
       </div>
